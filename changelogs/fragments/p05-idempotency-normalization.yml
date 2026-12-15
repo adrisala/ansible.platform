@@ -1,0 +1,8 @@
+bugfixes:
+  - >-
+    Normalize JSON/YAML mapping values, dates, booleans, and numeric strings in
+    shared idempotency comparisons so semantically identical variables and
+    settings do not cause repeated updates.
+  - >-
+    Preserve encrypted and normalized read-only values in comparisons and
+    improve compatibility for credential-type YAML input definitions.
