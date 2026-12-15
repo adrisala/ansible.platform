@@ -426,3 +426,13 @@ def test_spawn_ephemeral_uses_sha256_for_host_hash():
                     identifier = call_args.kwargs.get("identifier") if call_args else None
                     assert identifier is not None
                     assert identifier.startswith(f"e{expected_hash}")
+
+
+def test_delegated_task_uses_delegate_host_vars():
+    delegated = {"gateway-b": {"aap_hostname": "https://b.example", "aap_username": "admin"}}
+    task_vars = {"inventory_hostname": "gateway-a", "aap_hostname": "https://a.example", "ansible_delegated_vars": delegated}
+
+    target = Connection._target_task_vars(task_vars)
+
+    assert target["aap_hostname"] == "https://b.example"
+    assert Connection._target_hostname(task_vars) == "gateway-b"

@@ -708,6 +708,15 @@ class BaseResourceActionPlugin(ActionBase):
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
         connection_vars = dict(task_vars)
+        hostvars = task_vars.get("hostvars") or {}
+        delegated_vars = task_vars.get("ansible_delegated_vars") or {}
+        delegate_to = getattr(self._task, "delegate_to", None)
+        target_host = delegate_to or task_vars.get("inventory_hostname")
+        if target_host and isinstance(hostvars.get(target_host), dict):
+            connection_vars.update(hostvars[target_host])
+        if delegate_to and isinstance(delegated_vars.get(delegate_to), dict):
+            connection_vars.update(delegated_vars[delegate_to])
+
         connection_keys = {
             "aap_hostname",
             "aap_username",

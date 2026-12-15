@@ -321,6 +321,7 @@ def extract_gateway_config(
         or host_vars.get("aap_hostname")
         or host_vars.get("gateway_hostname")
         or host_vars.get("gateway_url")
+        or host_vars.get("ansible_host")
         or _env_first(environment, "hostname")
     )
     logger.debug("Gateway URL extracted: %s", gateway_url)
@@ -332,6 +333,7 @@ def extract_gateway_config(
         or task_args.get("gateway_username")
         or host_vars.get("aap_username")
         or host_vars.get("gateway_username")
+        or host_vars.get("ansible_user")
         or _env_first(environment, "username")
     )
     gateway_password = (
@@ -339,6 +341,7 @@ def extract_gateway_config(
         or task_args.get("gateway_password")
         or host_vars.get("aap_password")
         or host_vars.get("gateway_password")
+        or host_vars.get("ansible_password")
         or _env_first(environment, "password")
     )
 

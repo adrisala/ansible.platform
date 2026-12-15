@@ -284,3 +284,17 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_standard_ansible_connection_aliases_are_supported():
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={
+            "ansible_host": "https://gw.example",
+            "ansible_user": "admin",
+            "ansible_password": "secret",
+        },
+    )
+    assert cfg.base_url == "https://gw.example"
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"

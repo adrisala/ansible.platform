@@ -92,6 +92,26 @@ class Connection(ConnectionBase):
         self._connected = True
         return self
 
+    @staticmethod
+    def _target_task_vars(task_vars: dict) -> dict:
+        """Return delegated host variables when Ansible is executing a delegated task."""
+        delegated = task_vars.get("ansible_delegated_vars") or {}
+        if len(delegated) == 1:
+            values = next(iter(delegated.values()))
+            if isinstance(values, dict):
+                merged = dict(task_vars)
+                merged.update(values)
+                return merged
+        return task_vars
+
+    @classmethod
+    def _target_hostname(cls, task_vars: dict) -> str:
+        """Return the inventory hostname that owns the active connection."""
+        delegated = task_vars.get("ansible_delegated_vars") or {}
+        if len(delegated) == 1:
+            return str(next(iter(delegated)))
+        return task_vars.get("inventory_hostname", "localhost")
+
     def get_client(
         self, task_vars: dict, gateway_config: "GatewayConfig", task_env: Optional[dict] = None
     ) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
@@ -119,6 +139,8 @@ class Connection(ConnectionBase):
             - client: DirectHTTPClient or ManagerRPCClient
             - facts_dict: Dict with facts to set (only for persistent mode), None otherwise
         """
+        task_vars = self._target_task_vars(task_vars)
+
         # DISPATCHER: Determine which client to use based on configuration
         # NOTE: This dispatcher is only reached if action plugin doesn't delegate to module
         # In direct mode, action plugin should delegate to regular module (which can use Request())
@@ -136,7 +158,7 @@ class Connection(ConnectionBase):
         except (AttributeError, KeyError):
             # Option not defined, check variables (P3: ansible_platform_use_persistent_connection; alias ansible_platform_persistent)
             hostvars = task_vars.get("hostvars", {})
-            inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+            inventory_hostname = self._target_hostname(task_vars)
             host_vars = hostvars.get(inventory_hostname, {})
             raw = (
                 host_vars.get("ansible_platform_use_persistent_connection")
@@ -179,7 +201,7 @@ class Connection(ConnectionBase):
             logger.debug("Platform connection (direct mode): Spawning ephemeral manager (will be shut down after task)")
 
             # Get inventory hostname for unique identifier
-            inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+            inventory_hostname = self._target_hostname(task_vars)
             logger.debug("Inventory hostname: %s", inventory_hostname)
 
             # Use a very short identifier to avoid "AF_UNIX path too long" error
@@ -301,7 +323,7 @@ class Connection(ConnectionBase):
         logger.debug("Platform connection (persistent mode): Getting or spawning manager")
 
         # Get inventory hostname
-        inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+        inventory_hostname = self._target_hostname(task_vars)
 
         # Generate deterministic connection info based on credentials + host.
         # If an existing manager is already running for these credentials, the
