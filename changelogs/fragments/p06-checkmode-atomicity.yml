@@ -1,0 +1,8 @@
+bugfixes:
+  - >-
+    Make check mode run the same foreign-key resolution path as real create/update
+    operations, and use cancelability checks when predicting Controller job cancels.
+  - >-
+    Preserve ``changed: true`` when workflow or role-assignment reconciliation
+    partially applied changes before a later item failed, and tolerate null
+    inventory child lists during imports.
