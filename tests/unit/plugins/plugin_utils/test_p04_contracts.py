@@ -38,7 +38,7 @@ def test_feature_flag_output_preserves_documented_read_only_fields():
         "state": True,
     }
 
-    output, _ = action._format_resource_output(manager_result, argspec)
+    output, extra_flat = action._format_resource_output(manager_result, argspec)
 
     assert output["ui_name"] == "Test"
     assert output["labels"] == ["test"]
