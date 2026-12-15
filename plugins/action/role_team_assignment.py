@@ -225,6 +225,7 @@ class ActionModule(BaseResourceActionPlugin):
 
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
+            result["changed"] = result.get("changed", False) or all_changed
             result["failed"] = True
             result["msg"] = str(exc)
             if self._display.verbosity >= 3:

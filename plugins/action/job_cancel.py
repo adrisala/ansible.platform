@@ -50,6 +50,13 @@ class ActionModule(BaseResourceActionPlugin):
 
             # Check mode: report would-change without touching the API
             if self._task.check_mode:
+                can_cancel = manager.can_cancel_resource(job_id, "jobs", service="controller")
+                if not can_cancel:
+                    result.update({"changed": False, "id": job_id, "status": "not cancelable"})
+                    if fail_if_not_running:
+                        result["failed"] = True
+                        result["msg"] = "Job %s is not running" % job_id
+                    return result
                 result.update(
                     {
                         "changed": True,
