@@ -51,7 +51,7 @@ class ActionModule(BaseResourceActionPlugin):
 
     def run(self, tmp=None, task_vars=None):
         """Wait for the requested job and return its final Controller fields."""
-        from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError
+        from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError, format_exception_message
 
         result = {}
         try:
@@ -130,7 +130,7 @@ class ActionModule(BaseResourceActionPlugin):
         except Exception as exc:
             self._display.vvv("Error in job_wait action plugin: %s" % exc)
             result["failed"] = True
-            result["msg"] = str(exc)
+            result["msg"] = format_exception_message(exc)
             if self._display.verbosity >= 3:
                 result["exception"] = _tb.format_exc()
 

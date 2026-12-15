@@ -24,7 +24,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.wo
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.workflow_launch import (
     WorkflowLaunchTransformMixin_v2,
 )
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError, format_exception_message
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request
 
 
@@ -177,7 +177,7 @@ class ActionModule(BaseResourceActionPlugin):
             except WaitTimeoutError as exc:
                 last = exc.last_result or {}
                 result["failed"] = True
-                result["msg"] = str(exc)
+                result["msg"] = format_exception_message(exc)
                 result["status"] = last.get("status", "unknown")
                 result[self.MODULE_NAME]["status"] = last.get("status", "unknown")
                 self._set_job_timing(result, last)
@@ -185,7 +185,7 @@ class ActionModule(BaseResourceActionPlugin):
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
             result["failed"] = True
-            result["msg"] = str(exc)
+            result["msg"] = format_exception_message(exc)
             if self._display.verbosity >= 3:
                 result["exception"] = _tb.format_exc()
 

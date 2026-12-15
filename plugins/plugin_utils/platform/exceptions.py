@@ -31,6 +31,16 @@ def format_error_response_body(exception: Exception) -> str:
         return str(body)
 
 
+def format_exception_message(exception: BaseException) -> str:
+    """Return a useful message even when an IPC exception has an empty string."""
+    message = str(exception)
+    if message:
+        return message
+    if isinstance(exception, (EOFError, BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+        return "Manager process disconnected before returning a result"
+    return f"{type(exception).__name__}: {repr(exception)}"
+
+
 class PlatformError(Exception):
     """
     Base exception for all platform-related errors.

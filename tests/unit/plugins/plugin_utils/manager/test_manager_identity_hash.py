@@ -88,6 +88,31 @@ class TestManagerIdentityHash(unittest.TestCase):
             self.assertNotEqual(first, second)
 
     @patch.dict("os.environ", {}, clear=True)
+    def test_runtime_settings_participate_in_identity(self):
+        baseline = self._socket_path(Path(tempfile.mkdtemp()), request_timeout=10.0, idle_timeout=3600.0)
+        different_url = self._socket_path(Path(tempfile.mkdtemp()), request_timeout=10.0, idle_timeout=3600.0, base_url="https://other.example")
+        different_request_timeout = self._socket_path(Path(tempfile.mkdtemp()), request_timeout=3.0)
+        different_idle_timeout = self._socket_path(Path(tempfile.mkdtemp()), idle_timeout=60.0)
+        assert baseline != different_url
+        assert baseline != different_request_timeout
+        assert baseline != different_idle_timeout
+
+    @patch.dict("os.environ", {}, clear=True)
+    def test_proxy_environment_participates_in_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            socket_dir = Path(tmp)
+            first = self._socket_path(socket_dir, task_env={"HTTPS_PROXY": "http://proxy-a"})
+            second = self._socket_path(socket_dir, task_env={"HTTPS_PROXY": "http://proxy-b"})
+            assert first != second
+
+    @patch.dict("os.environ", {}, clear=True)
+    def test_long_identifier_does_not_make_long_socket_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            info = ProcessManager.generate_connection_info(
+                identifier="h" * 500, socket_dir=Path(tmp), gateway_config=self._config()
+            )
+            assert len(info.socket_path) < 100
+
     def test_identity_hash_includes_bundle_and_verify(self):
         baseline = ProcessManager.manager_identity_hash(self._config())
         different_bundle = ProcessManager.manager_identity_hash(self._config(ca_bundle="/other.pem"))
@@ -98,7 +123,7 @@ class TestManagerIdentityHash(unittest.TestCase):
         self.assertNotEqual(baseline, different_bundle)
         self.assertNotEqual(baseline, different_verify)
         self.assertNotEqual(different_bundle, different_verify)
-        self.assertEqual(len(baseline), 8)
+        self.assertEqual(len(baseline), 12)
 
     @patch.dict("os.environ", {}, clear=True)
     def test_task_env_requests_ca_bundle_yields_different_socket(self):

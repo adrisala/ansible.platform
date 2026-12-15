@@ -268,7 +268,7 @@ def test_persistent_reuse_fails_connection_raises_spawns_new():
 
     # Fast path: socket + meta both "exist"; lock re-check: socket gone -> falls through to spawn.
     # Script path existence check uses the __truediv__ chain mock (set to True below).
-    exists_side_effect = [True, True, False]
+    exists_side_effect = [True, True, False, False, False]
 
     meta_json = _json.dumps({"authkey_b64": authkey_b64, "gateway_url": "https://example.com"})
 

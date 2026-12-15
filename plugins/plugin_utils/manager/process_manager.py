@@ -5,12 +5,16 @@ This module is part of the platform SDK and is not Ansible-specific.
 """
 
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
 import secrets
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +57,7 @@ class ProcessManager:
         socket_dir: Optional[Path] = None,
         gateway_config: Optional["GatewayConfig"] = None,
         task_env: Optional[dict] = None,
+        owner_pid: Optional[int] = None,
     ) -> ProcessConnectionInfo:
         """
         Generate connection information for a new manager process.
@@ -62,6 +67,7 @@ class ProcessManager:
             socket_dir: Directory for socket files (default: tempdir)
             gateway_config: Gateway configuration (optional, for credential- and TLS-aware socket path)
             task_env: Task/play ``environment:`` vars used to resolve the effective CA bundle
+            owner_pid: PID of the owning ansible-playbook process for persistent managers
 
         Returns:
             ProcessConnectionInfo with socket_path and authkey
@@ -69,35 +75,26 @@ class ProcessManager:
         logger.info("Generating connection info for identifier: %s", identifier)
 
         if socket_dir is None:
-            import tempfile
+            socket_dir = ProcessManager.get_socket_dir()
+        else:
+            socket_dir = ProcessManager.ensure_socket_dir(Path(socket_dir))
 
-            socket_dir = Path(tempfile.gettempdir()) / "ansible_platform"
-
-        # Create socket directory with user-only permissions (0700)
-        # This prevents other users from enumerating running jobs or accessing error logs
-        import os
-
-        socket_dir.mkdir(exist_ok=True)
-        try:
-            # Set permissions to 0700 (user read/write/execute only)
-            os.chmod(socket_dir, 0o700)
-            logger.debug("Set socket directory permissions to 0700: %s", socket_dir)
-        except OSError as e:
-            logger.warning("Failed to set socket directory permissions: %s", e)
-
-        # Include user ID and identity hash in socket path to prevent collisions
-        # User ID ensures different users on same jump host don't collide
-        # Identity hash ensures different credentials or TLS trust policy get different managers
+        # Keep the UNIX socket name short even when inventory_hostname is long.
+        # The namespace marker prevents managers from different containers sharing
+        # a mounted temporary directory, while the per-user directory prevents
+        # unrelated local users from colliding.
         user_id = os.getuid()
+        identifier_hash = hashlib.sha256(str(identifier).encode("utf-8")).hexdigest()[:8]
 
         if gateway_config:
-            identity_hash = ProcessManager.manager_identity_hash(gateway_config, task_env=task_env)
-            socket_path = str(socket_dir / f"manager_{user_id}_{identifier}_{identity_hash}.sock")
-            logger.debug("Including user ID (%s) and identity hash in socket path (hash: %s...)", user_id, identity_hash[:4])
+            identity_hash = ProcessManager.manager_identity_hash(
+                gateway_config, task_env=task_env, socket_dir=socket_dir, owner_pid=owner_pid
+            )
+            socket_path = str(socket_dir / f"manager_{user_id}_{identifier_hash}_{identity_hash}.sock")
+            logger.debug("Manager socket identity: uid=%s host=%s hash=%s...", user_id, identifier_hash, identity_hash[:4])
         else:
-            # Backward compatibility: if no gateway_config, use old format but still include user ID
-            socket_path = str(socket_dir / f"manager_{user_id}_{identifier}.sock")
-            logger.debug("Including user ID (%s) in socket path (no gateway_config provided)", user_id)
+            socket_path = str(socket_dir / f"manager_{user_id}_{identifier_hash}.sock")
+            logger.debug("Manager socket identity: uid=%s host=%s (no gateway config)", user_id, identifier_hash)
 
         authkey = secrets.token_bytes(32)
         authkey_b64 = base64.b64encode(authkey).decode("utf-8")
@@ -107,29 +104,123 @@ class ProcessManager:
         return ProcessConnectionInfo(socket_path=socket_path, authkey=authkey, authkey_b64=authkey_b64)
 
     @staticmethod
-    def manager_identity_hash(gateway_config: "GatewayConfig", task_env: Optional[dict] = None) -> str:
-        """Return the short hash that identifies a persistent manager instance.
+    def get_socket_dir(kind: str = "persistent") -> Path:
+        """Return a private, per-user manager directory."""
+        name = "ap" if kind == "ephemeral" else "ansible_platform"
+        # Honor an explicitly configured TMPDIR, but use the short /tmp spelling
+        # for the platform-provided macOS temp path because it can exceed AF_UNIX
+        # limits after symlink expansion.
+        configured_tmp = os.environ.get("TMPDIR")
+        default_tmp = tempfile.gettempdir()
+        base_dir = Path(configured_tmp) if configured_tmp and os.path.abspath(configured_tmp) != os.path.abspath(default_tmp) else Path("/tmp")
+        preferred = base_dir / f"{name}_{os.getuid()}"
+        try:
+            return ProcessManager.ensure_socket_dir(preferred)
+        except OSError:
+            return ProcessManager.ensure_socket_dir(Path(tempfile.gettempdir()) / f"{name}_{os.getuid()}")
 
-        Credentials, TLS trust and retries are configured at spawn time and
-        participate in the socket-path identity. The CA bundle hashed here is the effective
-        ``REQUESTS_CA_BUNDLE`` after ``merge_manager_environment`` precedence
-        (shell env, task ``environment:``, inventory ``aap_ca_bundle``, then the
-        ``SSL_CERT_FILE`` shim), not inventory ``ca_bundle`` alone.
+    @staticmethod
+    def ensure_socket_dir(socket_dir: Path) -> Path:
+        """Create and validate a private manager directory."""
+        socket_dir = Path(socket_dir)
+        socket_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.chmod(socket_dir, 0o700)
+        except OSError as exc:
+            raise RuntimeError(f"Unable to secure manager directory {socket_dir}: {exc}") from exc
+        st = socket_dir.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o700:
+            raise RuntimeError(f"Manager directory {socket_dir} must be a user-owned directory with mode 0700")
+        return socket_dir
+
+    @staticmethod
+    def _identity_key(socket_dir: Path) -> bytes:
+        """Load or create the per-user secret used to HMAC socket identities."""
+        key_path = ProcessManager.ensure_socket_dir(socket_dir) / ".identity_key"
+        try:
+            st = key_path.lstat()
+            if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
+                raise RuntimeError(f"Manager identity key {key_path} is not user-owned and mode 0600")
+            key = key_path.read_bytes()
+            if len(key) < 32:
+                raise RuntimeError(f"Manager identity key {key_path} is invalid")
+            return key
+        except FileNotFoundError:
+            key = secrets.token_bytes(32)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            fd = os.open(key_path, flags, 0o600)
+            try:
+                os.write(fd, key)
+            finally:
+                os.close(fd)
+            return key
+
+    @staticmethod
+    def _namespace_identity() -> dict:
+        """Return namespace markers used to reject sockets from other containers."""
+        result = {}
+        for name in ("pid", "mnt"):
+            try:
+                result[name] = os.stat(f"/proc/self/ns/{name}").st_ino
+            except OSError:
+                result[name] = None
+        return result
+
+    @staticmethod
+    def process_start_time(pid: int) -> Optional[str]:
+        """Return Linux process start time, or None on unsupported systems."""
+        try:
+            fields = Path(f"/proc/{pid}/stat").read_text().split()
+            return fields[21]
+        except (OSError, IndexError, ValueError):
+            return None
+
+    @staticmethod
+    def manager_identity_hash(
+        gateway_config: "GatewayConfig",
+        task_env: Optional[dict] = None,
+        socket_dir: Optional[Path] = None,
+        owner_pid: Optional[int] = None,
+    ) -> str:
+        """Return an opaque, per-user identity for a manager instance.
+
+        The identity includes every setting captured by the child process. A
+        per-user HMAC key prevents the socket name from being an offline hash
+        oracle for the AAP password.
         """
-        import hashlib
-
+        socket_dir = ProcessManager.ensure_socket_dir(socket_dir or ProcessManager.get_socket_dir())
         env = ProcessManager.merge_manager_environment(gateway_config, task_env=task_env)
-        effective_ca_bundle = env.get("REQUESTS_CA_BUNDLE") or ""
-        identity = (
-            f"{gateway_config.username or ''}:"
-            f"{gateway_config.password or ''}:"
-            f"{gateway_config.oauth_token or ''}:"
-            f"{effective_ca_bundle}:"
-            f"{1 if gateway_config.verify_ssl else 0}:"
-            f"{gateway_config.max_retries!r}:"
-            f"{gateway_config.retry_backoff_factor!r}"
-        )
-        return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
+        relevant_env = {
+            key: env.get(key, "")
+            for key in (
+                "REQUESTS_CA_BUNDLE",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "NO_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+                "no_proxy",
+            )
+        }
+        identity = {
+            "base_url": gateway_config.base_url,
+            "username": gateway_config.username or "",
+            "password": gateway_config.password or "",
+            "oauth_token": gateway_config.oauth_token or "",
+            "verify_ssl": bool(gateway_config.verify_ssl),
+            "ca_bundle": relevant_env["REQUESTS_CA_BUNDLE"],
+            "request_timeout": gateway_config.request_timeout,
+            "idle_timeout": gateway_config.idle_timeout,
+            "max_retries": gateway_config.max_retries,
+            "retry_backoff_factor": gateway_config.retry_backoff_factor,
+            "environment": relevant_env,
+            "owner_pid": owner_pid if owner_pid is not None else os.getppid(),
+            "namespace": ProcessManager._namespace_identity(),
+        }
+        payload = json.dumps(identity, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        return hmac.new(ProcessManager._identity_key(socket_dir), payload, hashlib.sha256).hexdigest()[:12]
 
     @staticmethod
     def is_socket_stale(socket_path: str) -> bool:
@@ -168,6 +259,17 @@ class ProcessManager:
                 return True
 
             pid = int(pid)
+            current_namespace = ProcessManager._namespace_identity()
+            for namespace_name, current_value in current_namespace.items():
+                recorded_value = meta.get(f"{namespace_name}_namespace")
+                if recorded_value is not None and current_value is not None and int(recorded_value) != int(current_value):
+                    logger.warning("is_socket_stale: manager belongs to another %s namespace — stale socket %s", namespace_name, socket_path)
+                    return True
+            recorded_start = meta.get("pid_start_time")
+            current_start = ProcessManager.process_start_time(pid)
+            if recorded_start and current_start and str(recorded_start) != str(current_start):
+                logger.warning("is_socket_stale: manager PID %s was reused — stale socket %s", pid, socket_path)
+                return True
             try:
                 _os.kill(pid, 0)  # signal 0 = liveness probe, no side-effects
                 return False  # process is alive
@@ -183,6 +285,45 @@ class ProcessManager:
         except Exception as e:
             logger.warning("is_socket_stale: error reading meta file %s: %s — treating as live", meta_path, e)
             return False
+
+    @staticmethod
+    def write_manager_meta(socket_path: str, data: dict) -> None:
+        """Atomically write manager metadata with mode 0600."""
+        meta_path = Path(f"{socket_path}.meta")
+        ProcessManager.ensure_socket_dir(meta_path.parent)
+        fd, temp_path = tempfile.mkstemp(prefix=f".{meta_path.name}.", dir=meta_path.parent)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as meta_file:
+                json.dump(data, meta_file)
+                meta_file.flush()
+                os.fsync(meta_file.fileno())
+            os.replace(temp_path, meta_path)
+            os.chmod(meta_path, 0o600)
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            Path(temp_path).unlink(missing_ok=True)
+            raise
+
+    @staticmethod
+    def manager_meta(
+        process, authkey_b64: str, gateway_url: str, owner_pid: Optional[int] = None, identifier: Optional[str] = None
+    ) -> dict:
+        """Build metadata used to validate and clean up a manager socket."""
+        namespace = ProcessManager._namespace_identity()
+        return {
+            "pid": process.pid,
+            "pid_start_time": ProcessManager.process_start_time(process.pid),
+            "pid_namespace": namespace.get("pid"),
+            "mnt_namespace": namespace.get("mnt"),
+            "owner_pid": owner_pid,
+            "authkey_b64": authkey_b64,
+            "gateway_url": gateway_url,
+            "identifier": identifier,
+        }
 
     @staticmethod
     def terminate_manager_process(process, timeout: int = 5) -> None:
@@ -220,6 +361,13 @@ class ProcessManager:
             socket_path: Path to socket file
         """
         socket_file = Path(socket_path)
+        meta_file = Path(f"{socket_path}.meta")
+        identifier = None
+        if meta_file.exists():
+            try:
+                identifier = json.loads(meta_file.read_text()).get("identifier")
+            except (OSError, ValueError):
+                pass
         if socket_file.exists():
             try:
                 socket_file.unlink()
@@ -227,13 +375,20 @@ class ProcessManager:
             except Exception as e:
                 logger.warning("Failed to remove old socket: %s", e)
 
-        meta_file = Path(f"{socket_path}.meta")
         if meta_file.exists():
             try:
                 meta_file.unlink()
                 logger.debug("Removed old meta file: %s", meta_file)
             except Exception as e:
                 logger.warning("Failed to remove old meta file: %s", e)
+
+        if identifier:
+            for prefix in ("manager_error_", "manager_stderr_", "manager_started_"):
+                log_path = meta_file.parent / f"{prefix}{identifier}.log"
+                try:
+                    log_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     @staticmethod
     def spawn_manager_process(
@@ -288,31 +443,30 @@ class ProcessManager:
         env["ANSIBLE_PLATFORM_SYS_PATH"] = sys_path_b64
         env["ANSIBLE_PLATFORM_AUTHKEY"] = authkey_b64
         if owner_pid is not None:
-            # The manager will watch this PID and self-terminate when it exits.
-            # Pass the main ansible-playbook process PID so the manager dies
-            # automatically when the playbook finishes — zero user config needed.
+            # The manager will watch this PID and self-terminate when owner exits.
             env["ANSIBLE_PLATFORM_OWNER_PID"] = str(owner_pid)
 
-        # Build command
-        # CRITICAL: All arguments must be str/bytes/PathLike for subprocess.Popen.
-        # Vault credentials (AnsibleVaultEncryptedUnicode) must be converted to str()
-        # or subprocess will fail with TypeError.
-        cmd = [
-            sys.executable,  # Use same Python interpreter
-            str(script_path),
-            socket_path,
-            socket_dir,
-            identifier,
-            str(gateway_config.base_url),
-            str(gateway_config.username) if gateway_config.username else "",
-            str(gateway_config.password) if gateway_config.password else "",
-            str(gateway_config.oauth_token) if gateway_config.oauth_token else "",
-            str(gateway_config.verify_ssl),
-            str(gateway_config.request_timeout),
-            str(gateway_config.idle_timeout),
-            "" if gateway_config.max_retries is None else str(gateway_config.max_retries),
-            "" if gateway_config.retry_backoff_factor is None else str(gateway_config.retry_backoff_factor),
-        ]
+        # Credentials and gateway settings travel through the child-only process
+        # environment. They must not be command-line arguments because argv is
+        # readable by other local users through /proc and ps.
+        env.update(
+            {
+                "ANSIBLE_PLATFORM_GATEWAY_URL": str(gateway_config.base_url),
+                "ANSIBLE_PLATFORM_GATEWAY_USERNAME": str(gateway_config.username or ""),
+                "ANSIBLE_PLATFORM_GATEWAY_PASSWORD": str(gateway_config.password or ""),
+                "ANSIBLE_PLATFORM_GATEWAY_TOKEN": str(gateway_config.oauth_token or ""),
+                "ANSIBLE_PLATFORM_GATEWAY_VERIFY_SSL": str(gateway_config.verify_ssl),
+                "ANSIBLE_PLATFORM_GATEWAY_REQUEST_TIMEOUT": str(gateway_config.request_timeout),
+                "ANSIBLE_PLATFORM_GATEWAY_IDLE_TIMEOUT": str(gateway_config.idle_timeout),
+                "ANSIBLE_PLATFORM_GATEWAY_MAX_RETRIES": "" if gateway_config.max_retries is None else str(gateway_config.max_retries),
+                "ANSIBLE_PLATFORM_GATEWAY_RETRY_BACKOFF": ""
+                if gateway_config.retry_backoff_factor is None
+                else str(gateway_config.retry_backoff_factor),
+            }
+        )
+
+        # Keep argv limited to non-sensitive routing information.
+        cmd = [sys.executable, str(script_path), socket_path, socket_dir, identifier]
 
         logger.debug("Command: %s %s [args: socket_path, socket_dir, identifier, gateway_url, ...]", sys.executable, script_path)
 
@@ -395,6 +549,8 @@ class ProcessManager:
             if Path(socket_path).exists():
                 logger.info("Socket created successfully after %ss", attempt * 0.1)
                 return
+            if process.poll() is not None:
+                break
             time.sleep(0.1)
             if attempt % 10 == 0 and attempt > 0:  # Log every second
                 logger.debug("Still waiting for socket... (%ss elapsed)", attempt * 0.1)
@@ -453,7 +609,7 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
         Tuple of (client, None). Facts are never set for ephemeral (local) path.
     """
     import hashlib
-    import time
+    import secrets
 
     from .rpc_client import ManagerRPCClient
 
@@ -476,17 +632,14 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
     # SocketListener._unlink finalizer calls os.unlink(socket_path) — deleting
     # the *current* task's socket file and causing FileNotFoundError in
     # ManagerRPCClient._incref() even though connect() succeeded moments before.
-    task_suffix = format(int(time.monotonic() * 1000) % 65536, "04x")
+    task_suffix = secrets.token_hex(8)
     identifier = f"e{host_hash}{task_suffix}"
 
-    socket_dir = Path("/tmp") / "ap"
-    socket_dir.mkdir(exist_ok=True, parents=True)
+    socket_dir = ProcessManager.get_socket_dir("ephemeral")
 
     conn_info = ProcessManager.generate_connection_info(identifier=identifier, socket_dir=socket_dir, gateway_config=gateway_config, task_env=task_env)
     socket_path = conn_info.socket_path
     authkey = conn_info.authkey
-    ProcessManager.cleanup_old_socket(socket_path)
-
     script_path = Path(__file__).parent / "manager_process.py"
     if not script_path.exists():
         raise FileNotFoundError(f"Manager process script not found at: {script_path}")
@@ -505,11 +658,19 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
         owner_pid=os.getppid(),
         task_env=task_env,
     )
+    ProcessManager.write_manager_meta(
+        socket_path,
+        ProcessManager.manager_meta(
+            process, conn_info.authkey_b64, gateway_config.base_url, owner_pid=os.getppid(), identifier=identifier
+        ),
+    )
     ProcessManager.wait_for_process_startup(socket_path=socket_path, socket_dir=socket_dir, identifier=identifier, process=process)
 
     client = ManagerRPCClient(gateway_config.base_url, socket_path, authkey)
     client._ephemeral = True
     client.socket_path = socket_path
     client._process = process
+    client._authkey_b64 = conn_info.authkey_b64
+    client._gateway_url = gateway_config.base_url
     logger.info("Ephemeral manager spawned for connection: local at %s", gateway_config.base_url)
     return (client, None)

@@ -96,18 +96,13 @@ def test_vault_credentials_converted_to_strings():
             # subprocess.Popen requires each arg to be str, bytes, or PathLike
             assert isinstance(arg, (str, bytes)) or hasattr(arg, "__fspath__"), f"cmd[{i}] = {arg!r} (type: {type(arg)}) is not a valid subprocess argument"
 
-        # Specifically verify credentials are plain strings
-        username_arg = cmd[6]  # gateway_config.username
-        password_arg = cmd[7]  # gateway_config.password
-
-        # Use type() is str instead of isinstance() to ensure EXACT str type,
-        # not subclasses like AnsibleVaultEncryptedUnicode
-        assert type(username_arg) is str, f"Username arg is {type(username_arg)}, expected str"  # pylint: disable=unidiomatic-typecheck
-        assert type(password_arg) is str, f"Password arg is {type(password_arg)}, expected str"  # pylint: disable=unidiomatic-typecheck
-
-        # Verify the VALUES are correct (vault decrypted)
-        assert username_arg == "admin", f"Expected 'admin', got {username_arg!r}"
-        assert password_arg == "secret123", f"Expected 'secret123', got {password_arg!r}"
+        # Credentials must not appear in argv; they are passed through the
+        # child-only environment instead.
+        assert "admin" not in cmd
+        assert "secret123" not in cmd
+        child_env = call_args.kwargs["env"]
+        assert child_env["ANSIBLE_PLATFORM_GATEWAY_USERNAME"] == "admin"
+        assert child_env["ANSIBLE_PLATFORM_GATEWAY_PASSWORD"] == "secret123"
 
 
 def test_empty_vault_credentials_become_empty_strings():
@@ -139,12 +134,10 @@ def test_empty_vault_credentials_become_empty_strings():
             pass  # We don't care if it fails for other reasons
 
         if mock_popen.called:
-            cmd = mock_popen.call_args[0][0]
-
-            # Verify None became "" not "None"
-            assert cmd[6] == "", f"None username should be '', got {cmd[6]!r}"
-            assert cmd[7] == "", f"None password should be '', got {cmd[7]!r}"
-            assert cmd[8] == "", f"None token should be '', got {cmd[8]!r}"
+            child_env = mock_popen.call_args.kwargs["env"]
+            assert child_env["ANSIBLE_PLATFORM_GATEWAY_USERNAME"] == ""
+            assert child_env["ANSIBLE_PLATFORM_GATEWAY_PASSWORD"] == ""
+            assert child_env["ANSIBLE_PLATFORM_GATEWAY_TOKEN"] == ""
 
 
 def test_base_url_also_converted_to_string():
@@ -177,12 +170,8 @@ def test_base_url_also_converted_to_string():
             pass
 
         if mock_popen.called:
-            cmd = mock_popen.call_args[0][0]
-            base_url_arg = cmd[5]  # gateway_config.base_url
-
-            # Use type() is str to ensure EXACT str type, not subclasses like AnsibleVaultEncryptedUnicode
-            assert type(base_url_arg) is str, f"base_url should be plain str, got {type(base_url_arg)}"  # pylint: disable=unidiomatic-typecheck
-            assert base_url_arg == "https://gateway.example.com"
+            child_env = mock_popen.call_args.kwargs["env"]
+            assert child_env["ANSIBLE_PLATFORM_GATEWAY_URL"] == "https://gateway.example.com"
 
 
 if __name__ == "__main__":

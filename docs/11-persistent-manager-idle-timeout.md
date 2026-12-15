@@ -51,23 +51,24 @@ The idle timeout is configured via one of three methods, resolved in this order:
     username: alice
     state: present
   vars:
-    ansible_platform_manager_idle_timeout: 7200  # 2 hours
+    persistent_manager_idle_timeout: 7200  # 2 hours
 ```
 
 ### 2. Gateway variable
 
 ```yaml
 vars:
-  gateway_idle_timeout: 1800  # 30 minutes
+  persistent_manager_idle_timeout: 1800  # 30 minutes
 ```
 
 ### 3. Default
 
 **3600 seconds (1 hour)** if neither variable is set.
 
-The value is passed to the manager subprocess as `sys.argv[10]` (float as string)
-during spawn. Once the manager starts, the timeout is fixed for its lifetime — changing
-the variable on a later task does not affect an already-running manager.
+The value is passed to the manager subprocess through the private
+`ANSIBLE_PLATFORM_GATEWAY_IDLE_TIMEOUT` environment variable. It is never placed in
+argv. Once the manager starts, the timeout is fixed for its lifetime; a changed value
+gets a distinct manager identity on the next task.
 
 ---
 
@@ -143,14 +144,10 @@ def _compute_poll_interval(idle_timeout: float) -> int:
 | 30s | 5s | Minimum floor applies |
 | 0 | N/A | Disabled — monitor never starts |
 
-### Environment Variable Override
+### Polling interval
 
-For testing, set `ANSIBLE_PLATFORM_IDLE_POLL_SECONDS` to override the adaptive
-calculation:
-
-```bash
-export ANSIBLE_PLATFORM_IDLE_POLL_SECONDS=2  # Poll every 2 seconds (testing only)
-```
+The monitor derives an internal polling interval from the configured timeout, bounded
+to 5–60 seconds. There is no public environment-variable override.
 
 ---
 
@@ -162,7 +159,7 @@ Set the timeout to `0` to disable auto-shutdown entirely:
 - name: Long-running play with persistent manager
   hosts: gateway
   vars:
-    ansible_platform_manager_idle_timeout: 0  # Never auto-shutdown
+    persistent_manager_idle_timeout: 0  # Never auto-shutdown
   tasks:
     - ansible.platform.user:
         username: alice
@@ -250,16 +247,14 @@ Covers:
 ### Quick Manual Test
 
 ```bash
-# Set a very short idle timeout and watch the manager exit
-export ANSIBLE_PLATFORM_IDLE_POLL_SECONDS=2
-
-ansible-playbook -e "ansible_platform_manager_idle_timeout=10" test_play.yml
+# Set a short idle timeout and watch the manager exit
+ansible-playbook -e "persistent_manager_idle_timeout=10" test_play.yml
 
 # After the play completes, the manager should exit within ~10 seconds
 # Check: no leftover processes
 ps aux | grep manager_process
 # Check: socket file cleaned up
-ls /tmp/ansible_platform/*.sock
+ls /tmp/ansible_platform_<uid>/*.sock
 ```
 
 ---
@@ -270,7 +265,7 @@ ls /tmp/ansible_platform/*.sock
 
 The idle timeout likely fired during the pause. The next task will auto-spawn a
 new manager. If you need the manager to survive long pauses, increase
-`ansible_platform_manager_idle_timeout` or set it to `0`.
+`persistent_manager_idle_timeout` or set it to `0`.
 
 ### Orphaned manager processes
 
@@ -289,5 +284,5 @@ is too short for the gap between tasks. Increase it:
 
 ```yaml
 vars:
-  ansible_platform_manager_idle_timeout: 7200  # 2 hours
+  persistent_manager_idle_timeout: 7200  # 2 hours
 ```

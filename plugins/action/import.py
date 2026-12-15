@@ -19,6 +19,7 @@ import traceback as _tb
 
 from ansible_collections.ansible.platform.plugins.action.base_action import BaseResourceActionPlugin
 from ansible_collections.ansible.platform.plugins.filter.controller_export import from_awxkit_export
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import format_exception_message
 from ansible_collections.ansible.platform.plugins.plugin_utils.resource_type_map import (
     ASSIGNMENT_TYPE_PATH_MAP,
     CONTROLLER_NON_ORG_TYPES,
@@ -178,7 +179,7 @@ class ActionModule(BaseResourceActionPlugin):
                             type_result["ok"] += 1
                     except Exception as exc:
                         type_result["failed"] += 1
-                        failed_resources.append({"type": export_key, "name": resource_name, "error": str(exc)})
+                        failed_resources.append({"type": export_key, "name": resource_name, "error": format_exception_message(exc)})
                         self._display.warning("Failed to import %s '%s': %s" % (module_name, resource_name, exc))
 
             # Import hosts and groups nested under inventories
@@ -204,7 +205,7 @@ class ActionModule(BaseResourceActionPlugin):
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
             result["failed"] = True
-            result["msg"] = str(exc)
+            result["msg"] = format_exception_message(exc)
             if self._display.verbosity >= 3:
                 result["exception"] = _tb.format_exc()
 
@@ -461,7 +462,7 @@ class ActionModule(BaseResourceActionPlugin):
                         host_results["ok"] += 1
                 except Exception as exc:
                     host_results["failed"] += 1
-                    failed_resources.append({"type": "hosts", "name": host_name, "error": str(exc)})
+                    failed_resources.append({"type": "hosts", "name": host_name, "error": format_exception_message(exc)})
 
             group_records = []
             for index, group in enumerate(inv.get("groups", [])):
@@ -484,7 +485,7 @@ class ActionModule(BaseResourceActionPlugin):
                     group_records.append((group_data, group, changed, group_id))
                 except Exception as exc:
                     group_results["failed"] += 1
-                    failed_resources.append({"type": "groups", "name": group_name, "error": str(exc)})
+                    failed_resources.append({"type": "groups", "name": group_name, "error": format_exception_message(exc)})
 
             # All groups must exist before child-group relationships are resolved.
             for group_data, group, changed, group_id in group_records:
@@ -506,7 +507,7 @@ class ActionModule(BaseResourceActionPlugin):
                                 )
                     except Exception as exc:
                         group_results["failed"] += 1
-                        failed_resources.append({"type": "groups", "name": group_data.get("name", "unknown"), "error": str(exc)})
+                        failed_resources.append({"type": "groups", "name": group_data.get("name", "unknown"), "error": format_exception_message(exc)})
                         continue
 
                 if changed or association_changed:

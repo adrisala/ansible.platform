@@ -5,6 +5,7 @@ This module is part of the platform SDK and is not Ansible-specific.
 """
 
 import logging
+import math
 import os
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
@@ -178,7 +179,10 @@ def _resolve_validate_certs(
     for scope in (task_args, host_vars):
         for key in keys:
             if key in scope:
-                return scope[key]
+                value = scope[key]
+                if isinstance(value, str):
+                    return _env_boolean(value)
+                return value
     env_value = _env_first(env, "validate_certs")
     if env_value is not None:
         return _env_boolean(env_value)
@@ -249,6 +253,18 @@ def _resolve_retry_setting(name: str, task_args: Mapping[str, Any], host_vars: M
             if value is not None:
                 return value
     return environment.get(canonical_name.upper())
+
+
+def _parse_timeout(value: Any, name: str, *, allow_zero: bool = False) -> float:
+    """Parse a timeout supplied by task, inventory, or environment."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number") from exc
+    if not math.isfinite(parsed) or parsed < 0 or (parsed == 0 and not allow_zero):
+        comparator = "greater than or equal to 0" if allow_zero else "greater than 0"
+        raise ValueError(f"{name} must be {comparator}")
+    return parsed
 
 
 def extract_gateway_config(
@@ -367,16 +383,16 @@ def extract_gateway_config(
     # Resolve request_timeout aliases: aap_request_timeout (primary), gateway_request_timeout,
     # request_timeout (legacy).  Environment values are strings, so cast to float.
     _request_timeout_env = _env_first(environment, "request_timeout")
-    gateway_request_timeout = (
-        task_args.get("aap_request_timeout")
-        or task_args.get("gateway_request_timeout")
-        or task_args.get("request_timeout")
-        or host_vars.get("aap_request_timeout")
-        or host_vars.get("gateway_request_timeout")
-        or host_vars.get("request_timeout")
-        or (float(_request_timeout_env) if _request_timeout_env is not None else None)
-        or 10.0
+    _request_timeout_value = next(
+        (
+            value
+            for scope in (task_args, host_vars)
+            for key in ("aap_request_timeout", "gateway_request_timeout", "request_timeout")
+            if (value := scope.get(key)) is not None
+        ),
+        _request_timeout_env if _request_timeout_env is not None else 10.0,
     )
+    gateway_request_timeout = _parse_timeout(_request_timeout_value, "aap_request_timeout")
     # Local persistent manager idle shutdown (not a gateway session timeout).
     # Default: 3600 s. Set to 0 to disable. See _extract_persistent_manager_idle_timeout.
     pm_idle_timeout = _extract_persistent_manager_idle_timeout(task_args, host_vars)
@@ -413,7 +429,7 @@ def extract_gateway_config(
         ca_bundle=gateway_ca_bundle,
         request_timeout=gateway_request_timeout,
         connection_mode=connection_mode,
-        idle_timeout=(float(pm_idle_timeout) if pm_idle_timeout is not None else 3600.0),
+        idle_timeout=(_parse_timeout(pm_idle_timeout, "persistent_manager_idle_timeout", allow_zero=True) if pm_idle_timeout is not None else 3600.0),
         max_retries=_resolve_retry_setting("max_retries", task_args, host_vars, environment),
         retry_backoff_factor=_resolve_retry_setting("retry_backoff_factor", task_args, host_vars, environment),
     )

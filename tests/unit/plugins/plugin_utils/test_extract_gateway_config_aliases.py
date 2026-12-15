@@ -179,6 +179,10 @@ class TestRequestTimeoutAliases(unittest.TestCase):
         cfg = extract_gateway_config(task_args=dict(_BASE), host_vars={})
         self.assertEqual(cfg.request_timeout, 10.0)
 
+    def test_invalid_inventory_timeout_fails_before_manager_spawn(self):
+        with pytest.raises(ValueError, match="aap_request_timeout must be a number"):
+            extract_gateway_config(task_args=dict(_BASE), host_vars={"aap_request_timeout": "abc"})
+
 
 class TestCaBundleAliases(unittest.TestCase):
     """aap_ca_bundle / gateway_ca_bundle / ansible_platform_ca_bundle aliases."""

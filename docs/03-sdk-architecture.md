@@ -247,7 +247,7 @@ makes the RPC pattern work.
 action plugin.run()
   ├── _get_or_spawn_manager()
   │     └── spawn PlatformService subprocess
-  │           ├── socket: /tmp/ansible_platform/<uuid>.sock
+  │           ├── socket: /tmp/ansible_platform_<uid>/manager_<uid>_<host-hash>_<identity>.sock
   │           └── _idle_monitor thread starts
   ├── manager.execute('find', 'user', {...})
   ├── manager.execute('create', 'user', {...})
@@ -298,7 +298,7 @@ The callback fires two hooks in the Ansible main process:
 - `v2_playbook_on_stats` — fires at the very end of the playbook (belt-and-suspenders,
   covers plays that were skipped and never triggered `play_end`)
 
-On each hook it scans `/tmp/ansible_platform/` for `.meta` JSON files written next to
+On each hook it scans `/tmp/ansible_platform_<uid>/` for `.meta` JSON files written next to
 each socket at spawn time. For each live manager found it:
 
 1. Attempts a graceful RPC shutdown (`client.shutdown_manager()`)
@@ -345,31 +345,25 @@ Manager spawned at 14:00:00
   └─ Auto-shutdown triggered:
       ├── Log: "Idle timeout reached, shutting down"
       ├── Close HTTP session
-      ├── Remove socket file: /tmp/ansible_platform/<uuid>.sock
+      ├── Remove socket file: /tmp/ansible_platform_<uid>/manager_<uid>_<host-hash>_<identity>.sock
       └── Process exits
 ```
 
 ### Configuration
 
-The idle timeout is configured via one of three methods (in resolution order):
+The idle timeout is configured with `persistent_manager_idle_timeout` (seconds),
+from task arguments first and host/inventory variables second:
 
-1. **Task variable**: `ansible_platform_manager_idle_timeout` (seconds)
-   ```yaml
-   - name: Task with custom idle timeout
-     ansible.platform.user:
-       username: alice
-       state: present
-     vars:
-       ansible_platform_manager_idle_timeout: 7200  # 2 hours
-   ```
+```yaml
+- name: Task with custom idle timeout
+  ansible.platform.user:
+    username: alice
+    state: present
+  vars:
+    persistent_manager_idle_timeout: 7200  # 2 hours
+```
 
-2. **Gateway variable**: `gateway_idle_timeout` (seconds)
-   ```yaml
-   vars:
-     gateway_idle_timeout: 1800  # 30 minutes
-   ```
-
-3. **Default**: 3600 seconds (1 hour)
+If unset, the default is 3600 seconds (1 hour).
 
 ### Idle Monitor Polling
 
@@ -391,7 +385,7 @@ Set the timeout to 0 to disable auto-shutdown:
 - name: Long-running play with persistent manager
   hosts: gateway
   vars:
-    ansible_platform_manager_idle_timeout: 0  # Never auto-shutdown
+    persistent_manager_idle_timeout: 0  # Never auto-shutdown
   tasks:
     - name: Task 1
       ansible.platform.user:

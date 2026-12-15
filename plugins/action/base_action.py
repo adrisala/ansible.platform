@@ -19,7 +19,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import traceback
 from collections import ChainMap
@@ -36,7 +35,10 @@ from ansible.utils.display import Display
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
 from ansible_collections.ansible.platform.plugins.plugin_utils.manager.rpc_client import ManagerRPCClient
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import ResourceNotFoundError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import (
+    ResourceNotFoundError,
+    format_exception_message,
+)
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.idempotency import canonical_json_object
 
 # ---------------------------------------------------------------------------
@@ -351,6 +353,7 @@ class BaseResourceActionPlugin(ActionBase):
             "aap_ca_bundle",
             "gateway_ca_bundle",
             "ansible_platform_ca_bundle",
+            "persistent_manager_idle_timeout",
         }
     )
     _ANSIBLE_DIRECTIVES = frozenset({"state", "new_name"})
@@ -781,12 +784,14 @@ class BaseResourceActionPlugin(ActionBase):
         # Determine the expected socket path for the current credentials and TLS policy.
         # The socket filename encodes an identity hash, so a credential or trust-policy
         # change automatically causes a new manager to be spawned.
-        socket_dir = Path(tempfile.gettempdir()) / "ansible_platform"
+        socket_dir = ProcessManager.get_socket_dir("persistent")
+        owner_pid = os.getppid()
         expected_conn_info = ProcessManager.generate_connection_info(
             identifier=inventory_hostname,
             socket_dir=socket_dir,
             gateway_config=gateway_config,
             task_env=_persistent_task_env or None,
+            owner_pid=owner_pid,
         )
         expected_socket_path = expected_conn_info.socket_path
         meta_path = expected_socket_path + ".meta"
@@ -819,6 +824,10 @@ class BaseResourceActionPlugin(ActionBase):
             try:
                 authkey = base64.b64decode(actual_authkey_b64)
                 client = ManagerRPCClient(gateway_config.base_url, str(expected_socket_path), authkey)
+                client._persistent = True
+                client._authkey_b64 = actual_authkey_b64
+                client._gateway_url = gateway_config.base_url
+                self._manager_socket_path = str(expected_socket_path)
                 self._display.vvvv(f"Connected to existing persistent manager: {expected_socket_path}")
                 # Return None for facts — nothing secret goes into the result
                 return client, None
@@ -834,8 +843,12 @@ class BaseResourceActionPlugin(ActionBase):
 
         self._display.vvvv(f"Generated socket path: {socket_path}")
 
-        # Clean up old socket if exists
-        ProcessManager.cleanup_old_socket(socket_path)
+        # Never unlink a socket unless its metadata proves it is stale.
+        if Path(socket_path).exists():
+            if ProcessManager.is_socket_stale(socket_path):
+                ProcessManager.cleanup_old_socket(socket_path)
+            else:
+                raise RuntimeError(f"Manager socket is already in use: {socket_path}")
 
         # Capture sys.path from parent to ensure child has same imports
         parent_sys_path = list(sys.path)
@@ -855,8 +868,14 @@ class BaseResourceActionPlugin(ActionBase):
             gateway_config=gateway_config,
             authkey_b64=authkey_b64,
             sys_path=parent_sys_path,
-            owner_pid=os.getppid(),
+            owner_pid=owner_pid,
             task_env=_persistent_task_env or None,
+        )
+        ProcessManager.write_manager_meta(
+            socket_path,
+            ProcessManager.manager_meta(
+                process, authkey_b64, gateway_config.base_url, owner_pid=owner_pid, identifier=inventory_hostname
+            ),
         )
 
         self._display.vv(f"Manager process spawned (pid={process.pid}, socket={socket_path})")
@@ -889,11 +908,20 @@ class BaseResourceActionPlugin(ActionBase):
         # single source of truth for the authkey and PID.
         meta_path = socket_path_str + ".meta"
         try:
-            with open(meta_path, "w") as _mf:
-                json.dump({"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url}, _mf)
+            ProcessManager.write_manager_meta(
+                socket_path_str,
+                ProcessManager.manager_meta(
+                    process, authkey_b64, gateway_config.base_url, owner_pid=owner_pid, identifier=inventory_hostname
+                ),
+            )
             self._display.vvvv(f"Wrote manager meta file: {meta_path}")
         except Exception as _e:
             self._display.vvvv(f"Could not write manager meta file {meta_path}: {_e}")
+
+        client._persistent = True
+        client._authkey_b64 = authkey_b64
+        client._gateway_url = gateway_config.base_url
+        self._manager_socket_path = socket_path_str
 
         # Return None for facts — nothing secret goes into the task result
         return client, None
@@ -1128,6 +1156,12 @@ class BaseResourceActionPlugin(ActionBase):
             try:
                 socket_path = getattr(self._client, "socket_path", None)
                 if socket_path:
+                    if getattr(self._client, "_process", None) is not None:
+                        BaseResourceActionPlugin._spawned_processes[socket_path] = {
+                            "process": self._client._process,
+                            "authkey_b64": getattr(self._client, "_authkey_b64", None),
+                            "gateway_url": getattr(self._client, "_gateway_url", ""),
+                        }
                     self._shutdown_manager_process(socket_path, ProcessManager)
             except Exception as e:
                 self._display.warning(f"Failed to shutdown ephemeral manager: {e}")
@@ -1223,6 +1257,12 @@ class BaseResourceActionPlugin(ActionBase):
                         except Exception as e:
                             self._display.vvvv(f"Shutdown RPC failed (manager may have already shut down): {e}")
                         finally:
+                            # The RPC shuts down the API service; SIGTERM also stops
+                            # the manager server, which otherwise remains in serve_forever().
+                            try:
+                                process.terminate()
+                            except Exception:
+                                pass
                             client.close()
                     except Exception as e:
                         self._display.vvvv(f"Could not connect for graceful shutdown: {e}")
@@ -1699,7 +1739,7 @@ class BaseResourceActionPlugin(ActionBase):
         except Exception as exc:
             self._display.vvv("Error in %s action plugin: %s" % (self.MODULE_NAME, exc))
             result["failed"] = True
-            result["msg"] = str(exc)
+            result["msg"] = format_exception_message(exc)
             if self._display.verbosity >= 3:
                 result["exception"] = traceback.format_exc()
 
