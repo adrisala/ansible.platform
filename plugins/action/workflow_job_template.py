@@ -409,9 +409,9 @@ class ActionModule(BaseResourceActionPlugin):
         if not wjt_id:
             return result
 
+        changed = False
         try:
             manager = self._client
-            changed = False
             org_id = result.get("organization") or (result.get(self.MODULE_NAME) or {}).get("organization")
             for field, (lookup_endpoint, lookup_field) in _ASSOC_MAP.items():
                 desired = association_data.get(field)
