@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional, Union
 
 from ....platform.base_transform import BaseTransformMixin
 from ....platform.types import EndpointOperation, TransformContext
+from ....resource_type_map import ASSIGNMENT_TYPE_PATH_MAP, get_expected_assignment_type, service_kind
 
 
 def _resolve_fk(manager, endpoint: str, lookup_field: str, value, numeric_is_id: bool = True) -> Optional[int]:
@@ -29,6 +30,28 @@ def _is_resource_not_found(exc: ValueError) -> bool:
     """Return whether an FK lookup failed only because that resource was absent."""
     message = str(exc)
     return message.startswith("Resource '") and message.endswith(" not found")
+
+
+def _role_content_type(manager, role_definition_id):
+    """Read the role content type for safe object-name resolution."""
+    if manager is None or role_definition_id is None:
+        return None
+    try:
+        role = manager.search_api(f"/api/gateway/v1/role_definitions/{role_definition_id}/", service="gateway")
+    except Exception:
+        return None
+    content_type = role.get("content_type")
+    if isinstance(content_type, dict):
+        content_type = content_type.get("model") or content_type.get("name")
+    return content_type if isinstance(content_type, str) else None
+
+
+def _endpoint_for_assignment_type(assignment_type):
+    if assignment_type in ("organizations", "teams"):
+        return assignment_type, "gateway"
+    path = ASSIGNMENT_TYPE_PATH_MAP.get(assignment_type, "")
+    endpoint = path.rstrip("/").rsplit("/", 1)[-1] if path else None
+    return endpoint, service_kind(assignment_type) if endpoint else None
 
 
 @dataclass
@@ -62,10 +85,18 @@ class RoleUserAssignmentTransformMixin_v1(BaseTransformMixin):
 
         # Resolve role_definition name -> id
         role_definition = getattr(ansible_instance, "role_definition", None)
+        role_definition_id = None
         if role_definition is not None:
             resolved = _resolve_fk(manager, "role_definitions", "name", role_definition)
             if resolved is not None:
+                role_definition_id = resolved
                 api_data["role_definition"] = resolved
+
+        object_name = getattr(ansible_instance, "object_name", None)
+        object_id_input = getattr(ansible_instance, "object_id", None)
+        needs_type_resolution = bool(object_name) or (object_id_input is not None and not str(object_id_input).isdigit())
+        role_content_type = _role_content_type(manager, role_definition_id) if needs_type_resolution else None
+        expected_assignment_type = get_expected_assignment_type(role_content_type) if role_content_type else None
 
         # Pass an already-resolved user ID directly; otherwise resolve the username.
         user_id = getattr(ansible_instance, "user_id", None)
@@ -82,9 +113,13 @@ class RoleUserAssignmentTransformMixin_v1(BaseTransformMixin):
         if user_ansible_id is not None:
             api_data["user_ansible_id"] = user_ansible_id
 
-        object_name = getattr(ansible_instance, "object_name", None)
         object_type = getattr(ansible_instance, "object_type", None)
         if object_name and object_type:
+            if expected_assignment_type and object_type != expected_assignment_type:
+                raise ValueError(
+                    "object_type %r does not match role definition content type %r (expected %r)"
+                    % (object_type, role_content_type, expected_assignment_type)
+                )
             from .role_team_assignment import _resolve_named_object_id
 
             api_data["object_id"] = _resolve_named_object_id(
@@ -108,13 +143,15 @@ class RoleUserAssignmentTransformMixin_v1(BaseTransformMixin):
                 # object_id is a name string — derive entity type from role_definition to
                 # make a targeted lookup rather than trying all common types blindly.
                 role_def_name = getattr(ansible_instance, "role_definition", "") or ""
-                _entity_candidates = []
-                if role_def_name.lower().startswith("organization"):
-                    _entity_candidates = ["organizations", "teams"]
+                if expected_assignment_type:
+                    expected_endpoint, expected_service = _endpoint_for_assignment_type(expected_assignment_type)
+                    _entity_candidates = [(expected_endpoint, expected_service)] if expected_endpoint else []
+                elif role_def_name.lower().startswith("organization"):
+                    _entity_candidates = [("organizations", "gateway"), ("teams", "gateway")]
                 elif role_def_name.lower().startswith("team"):
-                    _entity_candidates = ["teams", "organizations"]
+                    _entity_candidates = [("teams", "gateway"), ("organizations", "gateway")]
                 else:
-                    _entity_candidates = ["organizations", "teams"]
+                    _entity_candidates = [("organizations", "gateway"), ("teams", "gateway")]
 
                 resolved = None
                 for endpoint in _entity_candidates:
@@ -133,7 +170,8 @@ class RoleUserAssignmentTransformMixin_v1(BaseTransformMixin):
                     raise ValueError(
                         "Cannot resolve object name '%s' to an integer ID. "
                         "Checked endpoints: %s. "
-                        "Ensure the resource exists or pass an integer object_id directly." % (object_id, ", ".join(_entity_candidates))
+                        "Ensure the resource exists or pass an integer object_id directly."
+                        % (object_id, ", ".join(endpoint for endpoint, service_name in _entity_candidates))
                     )
             else:
                 # No manager available — we have no way to resolve the name.

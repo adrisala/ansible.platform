@@ -50,12 +50,9 @@ class ServiceNodeTransformMixin_v1(BaseTransformMixin):
         sc = getattr(ansible_instance, "service_cluster", None)
         if sc is not None:
             manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
-            if manager:
-                try:
-                    api_data["service_cluster"] = manager.lookup_resource_id("service_clusters", "name", str(sc))
-                except Exception as e:
-                    logger.debug("Lookup service_cluster for service_node: %s", e)
-            if "service_cluster" not in api_data and str(sc).isdigit():
+            if manager and not str(sc).strip().isdigit():
+                api_data["service_cluster"] = manager.lookup_resource_id("service_clusters", "name", str(sc), require_unique=True)
+            else:
                 api_data["service_cluster"] = int(sc)
         for field in ("id", "created", "modified", "url"):
             val = getattr(ansible_instance, field, None)

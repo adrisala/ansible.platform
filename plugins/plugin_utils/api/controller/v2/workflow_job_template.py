@@ -259,8 +259,15 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
         manager = getattr(context, "manager", None) if isinstance(context, TransformContext) else context.get("manager")
         cache = getattr(context, "cache", None) if isinstance(context, TransformContext) else context.get("cache")
 
-        def _resolve_fk_name(api_path: str, resource_id: Optional[int]) -> Optional[str]:
-            if resource_id is None or manager is None:
+        summary_fields = api_data.get("summary_fields") or {}
+
+        def _resolve_fk_name(api_path: str, resource_id: Optional[int], summary_key: str) -> Optional[str]:
+            if resource_id is None:
+                return None
+            summary_ref = summary_fields.get(summary_key)
+            if isinstance(summary_ref, dict) and summary_ref.get("name"):
+                return summary_ref["name"]
+            if manager is None:
                 return None
             cache_key = f"id:{api_path}:{resource_id}"
             if cache is not None and cache_key in cache:
@@ -292,7 +299,7 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
         return AnsibleWorkflowJobTemplate(
             name=api_data.get("name", ""),
             description=api_data.get("description"),
-            organization=_resolve_fk_name("/api/controller/v2/organizations/", api_data.get("organization")),
+            organization=_resolve_fk_name("/api/controller/v2/organizations/", api_data.get("organization"), "organization"),
             extra_vars=extra_vars,
             survey_enabled=api_data.get("survey_enabled"),
             allow_simultaneous=api_data.get("allow_simultaneous"),
@@ -303,12 +310,12 @@ class WorkflowJobTemplateTransformMixin_v2(BaseTransformMixin):
             ask_labels_on_launch=api_data.get("ask_labels_on_launch"),
             ask_tags_on_launch=api_data.get("ask_tags_on_launch"),
             ask_skip_tags_on_launch=api_data.get("ask_skip_tags_on_launch"),
-            inventory=_resolve_fk_name("/api/controller/v2/inventories/", api_data.get("inventory")),
+            inventory=_resolve_fk_name("/api/controller/v2/inventories/", api_data.get("inventory"), "inventory"),
             limit=api_data.get("limit"),
             scm_branch=api_data.get("scm_branch"),
             job_tags=api_data.get("job_tags"),
             skip_tags=api_data.get("skip_tags"),
             webhook_service=api_data.get("webhook_service"),
-            webhook_credential=_resolve_fk_name("/api/controller/v2/credentials/", api_data.get("webhook_credential")),
+            webhook_credential=_resolve_fk_name("/api/controller/v2/credentials/", api_data.get("webhook_credential"), "webhook_credential"),
             id=api_data.get("id"),
         )

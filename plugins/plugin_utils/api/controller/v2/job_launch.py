@@ -65,7 +65,6 @@ class JobLaunchTransformMixin_v2(BaseTransformMixin):
         organization = getattr(ansible_instance, "organization", None)
         jt_id, resolved_org_id = cls._resolve_job_template(manager, name, organization)
         api_data["job_template_id"] = jt_id
-        org_scope = {"organization": resolved_org_id} if resolved_org_id is not None else None
 
         for field in ("job_type", "limit", "scm_branch", "verbosity", "diff_mode", "forks", "job_slice_count"):
             val = getattr(ansible_instance, field, None)
@@ -103,8 +102,8 @@ class JobLaunchTransformMixin_v2(BaseTransformMixin):
                     "name",
                     inventory,
                     service="controller",
-                    extra_query_params=org_scope,
                     require_unique=True,
+                    numeric_is_id=False,
                 )
 
         # FK resolution: execution_environment name → ID
@@ -126,8 +125,8 @@ class JobLaunchTransformMixin_v2(BaseTransformMixin):
                     "name",
                     c,
                     service="controller",
-                    extra_query_params=org_scope,
                     require_unique=True,
+                    numeric_is_id=False,
                 )
                 for c in credentials
             ]
@@ -159,8 +158,8 @@ class JobLaunchTransformMixin_v2(BaseTransformMixin):
                     "name",
                     lb,
                     service="controller",
-                    extra_query_params=org_scope,
                     require_unique=True,
+                    numeric_is_id=False,
                 )
                 for lb in labels
             ]
@@ -183,17 +182,26 @@ class JobLaunchTransformMixin_v2(BaseTransformMixin):
                 raise AnsibleError(f"Organization '{organization}' not found")
             organization_id = int(org_id)
 
-        if str(name).isdigit():
-            return int(name), organization_id
-
-        lookup_kwargs = {"service": "controller", "require_unique": True}
+        lookup_kwargs = {"service": "controller", "require_unique": True, "numeric_is_id": False}
         if organization_id is not None:
             lookup_kwargs["extra_query_params"] = {"organization": organization_id}
 
         try:
             job_template_id = manager.lookup_resource_id("job_templates", "name", name, **lookup_kwargs)
         except ValueError as exc:
-            raise AnsibleError(str(exc)) from exc
+            # Preserve numeric-ID compatibility only when no JT with that
+            # literal numeric name exists, and enforce organization ownership.
+            if not str(name).isdigit():
+                raise AnsibleError(str(exc)) from exc
+            try:
+                template = manager.search_api(f"{CONTROLLER_JOB_TEMPLATES_ENDPOINT}{int(name)}/")
+            except Exception as id_exc:
+                raise AnsibleError(str(exc)) from id_exc
+            template_org = template.get("organization")
+            template_org_id = template_org.get("id") if isinstance(template_org, dict) else template_org
+            if organization_id is not None and int(template_org_id or 0) != organization_id:
+                raise AnsibleError("Job template ID %s does not belong to organization %s" % (name, organization))
+            job_template_id = int(name)
         if job_template_id is None:
             raise AnsibleError(f"Job template '{name}' not found")
 

@@ -114,7 +114,9 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
         default_environment = getattr(ansible_instance, "default_environment", None)
         if default_environment is not None:
             if manager is not None and not str(default_environment).strip().isdigit():
-                api_data["default_environment"] = manager.lookup_resource_id("execution_environments", "name", default_environment, **lookup_kwargs)
+                api_data["default_environment"] = manager.lookup_resource_id(
+                    "execution_environments", "name", default_environment, service="controller"
+                )
             else:
                 api_data["default_environment"] = int(default_environment) if default_environment is not None else None
 
@@ -122,7 +124,9 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
         sig_cred = getattr(ansible_instance, "signature_validation_credential", None)
         if sig_cred is not None:
             if manager is not None and not str(sig_cred).strip().isdigit():
-                api_data["signature_validation_credential"] = manager.lookup_resource_id("credentials", "name", sig_cred, **lookup_kwargs)
+                api_data["signature_validation_credential"] = manager.lookup_resource_id(
+                    "credentials", "name", sig_cred, service="controller"
+                )
             else:
                 api_data["signature_validation_credential"] = int(sig_cred) if sig_cred is not None else None
 
@@ -246,9 +250,13 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
         return {}
 
     @staticmethod
-    def _resolve_fk_name(manager, endpoint: str, fk_id, service: str = "controller") -> Optional[str]:
-        if manager is None or fk_id is None:
-            return str(fk_id) if fk_id is not None else None
+    def _resolve_fk_name(manager, endpoint: str, fk_id, service: str = "controller", summary_ref=None) -> Optional[str]:
+        if fk_id is None:
+            return None
+        if isinstance(summary_ref, dict) and summary_ref.get("name"):
+            return summary_ref["name"]
+        if manager is None:
+            return str(fk_id)
         try:
             results = manager.search_api(
                 f"/api/{service}/v2/{endpoint}/",
@@ -258,7 +266,7 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
                 return results[0].get("name", str(fk_id))
         except Exception:
             pass
-        return str(fk_id)
+        return None
 
     @classmethod
     def from_api(
@@ -281,10 +289,17 @@ class ControllerProjectTransformMixin_v2(BaseTransformMixin):
             except Exception:
                 pass
 
-        # Resolve Controller FK IDs → names for idempotent comparison
-        credential = cls._resolve_fk_name(manager, "credentials", api_data.get("credential"))
-        default_environment = cls._resolve_fk_name(manager, "execution_environments", api_data.get("default_environment"))
-        sig_cred = cls._resolve_fk_name(manager, "credentials", api_data.get("signature_validation_credential"))
+        # Resolve Controller FK IDs → names for idempotent comparison.
+        # summary_fields remains available even when the detail FK endpoint is
+        # forbidden to the delegated caller.
+        summary_fields = api_data.get("summary_fields") or {}
+        credential = cls._resolve_fk_name(manager, "credentials", api_data.get("credential"), summary_ref=summary_fields.get("credential"))
+        default_environment = cls._resolve_fk_name(
+            manager, "execution_environments", api_data.get("default_environment"), summary_ref=summary_fields.get("default_environment")
+        )
+        sig_cred = cls._resolve_fk_name(
+            manager, "credentials", api_data.get("signature_validation_credential"), summary_ref=summary_fields.get("signature_validation_credential")
+        )
 
         return AnsibleControllerProject(
             name=api_data.get("name", ""),

@@ -98,9 +98,24 @@ class ActionModule(BaseResourceActionPlugin):
                 self._task_vars = task_vars
                 manager, facts_to_set = self._get_or_spawn_manager(task_vars)
                 self._client = manager
-                existing = manager.search_api(BASE_PATH, query_params={"name": name})
+                query_params = {"name": name}
+                organization = self._task.args.get("organization")
+                if organization is not None:
+                    query_params["organization"] = (
+                        int(organization)
+                        if str(organization).strip().isdigit()
+                        else manager.lookup_resource_id("organizations", "name", organization, service=_SERVICE, numeric_is_id=False)
+                    )
+                existing = manager.search_api(BASE_PATH, query_params=query_params)
                 if not any(item.get("name") == name for item in existing.get("results", [])):
-                    manager.copy_resource(self.MODULE_NAME, copy_from, name, BASE_PATH, service=_SERVICE)
+                    manager.copy_resource(
+                        self.MODULE_NAME,
+                        copy_from,
+                        name,
+                        BASE_PATH,
+                        service=_SERVICE,
+                        extra_query_params={"organization": query_params["organization"]} if "organization" in query_params else None,
+                    )
                     copied = True
             except Exception as exc:
                 return {"changed": False, "failed": True, "msg": "Failed to copy from '%s': %s" % (copy_from, exc)}

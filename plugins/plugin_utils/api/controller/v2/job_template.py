@@ -209,8 +209,8 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
 
         inventory = getattr(ansible_instance, "inventory", None)
         if inventory is not None:
-            inventory_organization = getattr(ansible_instance, "inventory_organization", None) or organization
-            inventory_scope = organization_id if inventory_organization == organization else inventory_organization
+            inventory_organization = getattr(ansible_instance, "inventory_organization", None)
+            inventory_scope = organization_id if inventory_organization is not None and inventory_organization == organization else inventory_organization
             api_data["inventory"] = resolve_inventory_id(manager, inventory, inventory_scope, service=service)
 
         execution_environment = getattr(ansible_instance, "execution_environment", None)
@@ -321,9 +321,16 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         # requires a separate detail request. The shared cache avoids repeat
         # requests for IDs reused across resources; batching requires collecting
         # FK IDs before calling from_api for a resource list.
-        def _resolve_fk_name(endpoint: str, resource_id: Optional[int]) -> Optional[str]:
+        summary_fields = api_data.get("summary_fields") or {}
+
+        def _resolve_fk_name(endpoint: str, resource_id: Optional[int], summary_key: str) -> Optional[str]:
             # Keep names in the Ansible result and retain raw IDs separately.
-            if resource_id is None or manager is None:
+            if resource_id is None:
+                return None
+            summary_ref = summary_fields.get(summary_key)
+            if isinstance(summary_ref, dict) and summary_ref.get("name"):
+                return summary_ref["name"]
+            if manager is None:
                 return None
             cache_key = f"id:{service}:{endpoint}:{resource_id}"
             if cache is not None and cache_key in cache:
@@ -344,10 +351,10 @@ class JobTemplateTransformMixin_v2(BaseTransformMixin):
         kwargs = {field: api_data.get(field) for field in _SCALAR_FIELDS}
         return AnsibleJobTemplate(
             name=api_data.get("name"),
-            inventory=_resolve_fk_name("inventories", api_data.get("inventory")),
-            project=_resolve_fk_name("projects", api_data.get("project")),
-            execution_environment=_resolve_fk_name("execution_environments", api_data.get("execution_environment")),
-            webhook_credential=_resolve_fk_name("credentials", api_data.get("webhook_credential")),
+            inventory=_resolve_fk_name("inventories", api_data.get("inventory"), "inventory"),
+            project=_resolve_fk_name("projects", api_data.get("project"), "project"),
+            execution_environment=_resolve_fk_name("execution_environments", api_data.get("execution_environment"), "execution_environment"),
+            webhook_credential=_resolve_fk_name("credentials", api_data.get("webhook_credential"), "webhook_credential"),
             extra_vars=extra_vars,
             id=api_data.get("id"),
             inventory_id=api_data.get("inventory"),

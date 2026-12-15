@@ -422,6 +422,16 @@ class BaseResourceActionPlugin(ActionBase):
         if status_code is None:
             status_code = getattr(exc, "code", None)
         if str(status_code) == "404":
+            # A malformed base URL commonly returns an HTML 404. It is a
+            # connection/configuration failure, not proof that the requested
+            # resource is absent. Only suppress structured API 404s.
+            body = getattr(exc, "response_body", None)
+            if body is None and isinstance(getattr(exc, "details", None), dict):
+                body = exc.details.get("response_body")
+            if isinstance(body, bytes):
+                body = body.decode("utf-8", errors="replace")
+            if isinstance(body, str) and body.strip() and not body.lstrip().startswith(("{", "[")):
+                return False
             return True
 
         message = str(exc).lower()
@@ -431,6 +441,18 @@ class BaseResourceActionPlugin(ActionBase):
             or message.startswith("resource not found")
             or (message.startswith("resource '") and message.endswith(" not found"))
         )
+
+    @staticmethod
+    def _is_primary_resource_not_found(exc: Exception) -> bool:
+        """Return whether a not-found error came from the resource itself.
+
+        Foreign-key resolution also raises ResourceNotFoundError. Treating that
+        as an absent primary resource made typo'd parents look successfully
+        deleted, so only the explicitly marked primary lookup is suppressible.
+        """
+        if isinstance(exc, ResourceNotFoundError):
+            return bool(getattr(exc, "primary_resource", False) or getattr(exc, "details", {}).get("primary_resource"))
+        return BaseResourceActionPlugin._is_resource_not_found(exc)
 
     @staticmethod
     def _is_resource_scope_mismatch(exc: Exception) -> bool:
@@ -1462,7 +1484,7 @@ class BaseResourceActionPlugin(ActionBase):
                     find_result = self._find_existing_resource(manager, resource_data)
                     exists = bool(find_result and find_result.get("id"))
                 except Exception as exc:
-                    if not (self._is_resource_not_found(exc) or self._is_resource_scope_mismatch(exc)):
+                    if not (self._is_primary_resource_not_found(exc) or self._is_resource_scope_mismatch(exc)):
                         raise
                     find_result, exists = {}, False
                 flat_fields, extra_flat = self._format_resource_output(find_result, argspec) if exists else ({}, {})
@@ -1511,7 +1533,7 @@ class BaseResourceActionPlugin(ActionBase):
                         operation = "update"
                         resource.id = find_result["id"]
                 except Exception as exc:
-                    if not self._is_resource_not_found(exc):
+                    if not self._is_primary_resource_not_found(exc):
                         raise
 
             # ---- absent: find by lookup field to get id --------------------
@@ -1531,7 +1553,7 @@ class BaseResourceActionPlugin(ActionBase):
                         )
                         return result
                 except Exception as exc:
-                    if not (self._is_resource_not_found(exc) or self._is_resource_scope_mismatch(exc)):
+                    if not (self._is_primary_resource_not_found(exc) or self._is_resource_scope_mismatch(exc)):
                         raise
                     result.update(
                         {
@@ -1609,6 +1631,17 @@ class BaseResourceActionPlugin(ActionBase):
                 )
                 if explicit_nulls:
                     ansible_data["_platform_explicit_nulls"] = explicit_nulls
+
+            # Run the same pure transform used by create/update in check mode.
+            # This resolves and validates foreign keys without performing a
+            # mutation, so check mode does not claim a change that real mode
+            # will reject.
+            if self._task.check_mode and operation in ("create", "update") and getattr(manager, "is_platform_client", False) is True:
+                manager.execute(
+                    operation="resolve",
+                    module_name=self.MODULE_NAME,
+                    ansible_data=ansible_data,
+                )
             if operation == "update":
                 for field in omitted_defaults:
                     ansible_data.pop(field, None)

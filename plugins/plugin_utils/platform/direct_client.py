@@ -654,7 +654,7 @@ class DirectHTTPClient(BaseAPIClient):
                 return False
             raise
         current = json.loads(response.read())
-        if current == data:
+        if self._encrypted_values_match(data, current):
             return False
 
         if data == {}:
@@ -678,30 +678,55 @@ class DirectHTTPClient(BaseAPIClient):
             self._make_request("POST", sub_url, operation="update_sub_resource", resource=sub_path, json=data)
         return True
 
-    def copy_resource(self, module_name: str, source_name_or_id: str, new_name: str, copy_endpoint_path: str, service: str = "gateway") -> dict:
-        """
-        Copy a resource via its /copy/ sub-endpoint.
-
-        Resolves source_name_or_id to an ID via a direct GET+filter against
-        copy_endpoint_path (not self.execute(), since the caller may not have a fully
-        populated Ansible dataclass instance at copy time), then POSTs {name: new_name}
-        to {copy_endpoint_path}/{source_id}/copy/.
-        """
+    def copy_resource(
+        self,
+        module_name: str,
+        source_name_or_id: str,
+        new_name: str,
+        copy_endpoint_path: str,
+        service: str = "gateway",
+        extra_query_params: Optional[dict] = None,
+    ) -> dict:
+        """Copy a uniquely resolved source and move it into the requested scope."""
         self._ensure_authenticated()
         if str(source_name_or_id).isdigit():
             source_id = int(source_name_or_id)
         else:
-            lookup_url = self._build_url(copy_endpoint_path, {"name": source_name_or_id}, service=service)
+            query = {"name": source_name_or_id}
+            if extra_query_params:
+                query.update(extra_query_params)
+            lookup_url = self._build_url(copy_endpoint_path, query, service=service)
             response = self._make_request("GET", lookup_url, operation="lookup", resource=module_name)
             response_body = response.read()
-            results = json.loads(response_body).get("results", []) if response_body else []
+            raw_results = json.loads(response_body).get("results", []) if response_body else []
+            results = (
+                [item for item in raw_results if str(item.get("name")) == str(source_name_or_id)]
+                if any("name" in item for item in raw_results)
+                else raw_results
+            )
+            if not results and extra_query_params:
+                global_url = self._build_url(copy_endpoint_path, {"name": source_name_or_id}, service=service)
+                global_response = self._make_request("GET", global_url, operation="lookup", resource=module_name)
+                global_body = global_response.read()
+                results = [
+                    item for item in (json.loads(global_body).get("results", []) if global_body else [])
+                    if str(item.get("name")) == str(source_name_or_id)
+                ]
             if not results:
                 raise ValueError(f"Could not find {module_name} '{source_name_or_id}' to copy from")
+            if len(results) > 1:
+                raise ValueError(f"Resource '{module_name}' with name={source_name_or_id} matched multiple resources; provide additional filters")
             source_id = results[0]["id"]
 
         copy_url = self._build_url(f"{copy_endpoint_path}/{source_id}/copy/", service=service)
         response = self._make_request("POST", copy_url, operation="copy_resource", resource=module_name, json={"name": new_name})
-        return json.loads(response.read())
+        result = json.loads(response.read())
+        target_org = (extra_query_params or {}).get("organization")
+        if target_org is not None and result.get("organization") not in (None, target_org):
+            moved_url = self._build_url(f"{copy_endpoint_path}/{result['id']}/", service=service)
+            moved = self._make_request("PATCH", moved_url, operation="move_copy", resource=module_name, json={"organization": target_org})
+            result = json.loads(moved.read())
+        return result
 
     def _get_json(self, url: str, operation: str = "http_request", resource: str = "unknown") -> dict:
         """GET a URL via _make_request and return parsed JSON."""

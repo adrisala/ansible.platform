@@ -244,9 +244,13 @@ class ScheduleTransformMixin_v2(BaseTransformMixin):
         return {}
 
     @staticmethod
-    def _resolve_fk_name(manager, endpoint: str, fk_id, service: str = "controller") -> Optional[str]:
-        if manager is None or fk_id is None:
-            return str(fk_id) if fk_id is not None else None
+    def _resolve_fk_name(manager, endpoint: str, fk_id, service: str = "controller", summary_ref=None) -> Optional[str]:
+        if fk_id is None:
+            return None
+        if isinstance(summary_ref, dict) and summary_ref.get("name"):
+            return summary_ref["name"]
+        if manager is None:
+            return None
         try:
             results = manager.search_api(
                 f"/api/{service}/v2/{endpoint}/",
@@ -256,7 +260,7 @@ class ScheduleTransformMixin_v2(BaseTransformMixin):
                 return results[0].get("name", str(fk_id))
         except Exception:
             pass
-        return str(fk_id)
+        return None
 
     @classmethod
     def from_api(cls, api_data: Dict[str, Any], context: Union[TransformContext, Dict[str, Any]]):
@@ -278,8 +282,11 @@ class ScheduleTransformMixin_v2(BaseTransformMixin):
         elif not isinstance(extra_data, dict):
             extra_data = None
 
-        inventory = cls._resolve_fk_name(manager, "inventories", api_data.get("inventory"))
-        execution_environment = cls._resolve_fk_name(manager, "execution_environments", api_data.get("execution_environment"))
+        summary_fields = api_data.get("summary_fields") or {}
+        inventory = cls._resolve_fk_name(manager, "inventories", api_data.get("inventory"), summary_ref=summary_fields.get("inventory"))
+        execution_environment = cls._resolve_fk_name(
+            manager, "execution_environments", api_data.get("execution_environment"), summary_ref=summary_fields.get("execution_environment")
+        )
 
         return AnsibleSchedule(
             name=api_data.get("name", ""),

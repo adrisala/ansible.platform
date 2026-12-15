@@ -25,6 +25,8 @@ class ManagerRPCClient:
         service_proxy: Proxy to PlatformService
     """
 
+    is_platform_client = True
+
     def __init__(self, base_url: str, socket_path: str, authkey: bytes):
         """
         Initialize RPC client.
@@ -193,9 +195,19 @@ class ManagerRPCClient:
         """Manage a secondary sub-endpoint via the manager process. See PlatformService.manage_sub_resource()."""
         return self.service_proxy.manage_sub_resource(base_path, resource_id, sub_path, data, check_mode)
 
-    def copy_resource(self, module_name: str, source_name_or_id: str, new_name: str, copy_endpoint_path: str, service: str = "gateway") -> dict:
-        """Copy a resource via the manager process. See PlatformService.copy_resource()."""
-        return self.service_proxy.copy_resource(module_name, source_name_or_id, new_name, copy_endpoint_path, service)
+    def copy_resource(
+        self,
+        module_name: str,
+        source_name_or_id: str,
+        new_name: str,
+        copy_endpoint_path: str,
+        service: str = "gateway",
+        extra_query_params: dict = None,
+    ) -> dict:
+        """Copy a resource via the manager process."""
+        if extra_query_params is None:
+            return self.service_proxy.copy_resource(module_name, source_name_or_id, new_name, copy_endpoint_path, service)
+        return self.service_proxy.copy_resource(module_name, source_name_or_id, new_name, copy_endpoint_path, service, extra_query_params)
 
     def launch_resource(self, launch_url: str, payload: dict, service: str = "gateway", retry: bool = True) -> dict:
         """POST to a launch endpoint via the manager process. See PlatformService.launch_resource()."""

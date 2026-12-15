@@ -55,12 +55,9 @@ class AuthenticatorTransformMixin_v1(BaseTransformMixin):
         auto_migrate = getattr(ansible_instance, "auto_migrate_users_to", None)
         if auto_migrate is not None:
             manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
-            if manager:
-                try:
-                    api_data["auto_migrate_users_to"] = manager.lookup_resource_id("authenticators", "name", str(auto_migrate))
-                except Exception as e:
-                    logger.debug("Lookup auto_migrate_users_to for authenticator: %s", e)
-            if "auto_migrate_users_to" not in api_data and str(auto_migrate).isdigit():
+            if manager and not str(auto_migrate).strip().isdigit():
+                api_data["auto_migrate_users_to"] = manager.lookup_resource_id("authenticators", "name", str(auto_migrate), require_unique=True)
+            else:
                 api_data["auto_migrate_users_to"] = int(auto_migrate)
         for field in ("id", "created", "modified", "url"):
             val = getattr(ansible_instance, field, None)

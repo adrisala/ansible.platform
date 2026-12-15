@@ -75,12 +75,8 @@ class ActionModule(BaseResourceActionPlugin):
         return super()._should_update(desired_data, current_data)
 
     def _resolve_lookup(self, resource, resource_data, validated_params):
-        organization = getattr(resource, "organization", None)
-        if organization is not None and str(organization).strip().isdigit():
-            names = self._client.lookup_organization_names([int(organization)], service=_SERVICE)
-            if names:
-                resource.organization = names[0]
-                resource_data["organization"] = names[0]
+        """Keep numeric organization IDs as IDs; do not re-resolve cached names."""
+        return None
 
     def run(self, tmp=None, task_vars=None):
         if task_vars is None:
@@ -119,7 +115,16 @@ class ActionModule(BaseResourceActionPlugin):
                         if manager.search_api(f"{BASE_PATH}/{source_id}/").get("kind") != CONSTRUCTED_KIND:
                             raise AnsibleError("source_vars and limit require a constructed inventory as copy_from")
                         source = str(source_id)
-                    manager.copy_resource(self.MODULE_NAME, source, name, BASE_PATH, service=_SERVICE)
+                    manager.copy_resource(
+                        self.MODULE_NAME,
+                        source,
+                        name,
+                        BASE_PATH,
+                        service=_SERVICE,
+                        extra_query_params={"organization": query_params.get("organization")}
+                        if query_params.get("organization") is not None
+                        else None,
+                    )
                     copied = True
             except Exception as exc:
                 return {"changed": False, "failed": True, "msg": "Failed to copy from '%s': %s" % (copy_from, exc)}

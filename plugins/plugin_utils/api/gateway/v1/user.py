@@ -46,6 +46,9 @@ class UserTransformMixin_v1(BaseTransformMixin):
     Defines how to transform between Ansible format and API v1 format.
     """
 
+    # Numeric usernames are valid natural keys; do not reinterpret them as PKs.
+    numeric_lookup_is_id = False
+
     @classmethod
     def from_ansible_data(cls, ansible_instance, context: Union[TransformContext, Dict[str, Any]]) -> "APIUser_v1":
         """

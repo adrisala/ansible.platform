@@ -177,14 +177,28 @@ class ResourceNotFoundError(ValidationError, ValueError):
     """
 
     def __init__(
-        self, message: str, *, endpoint: Optional[str] = None, lookup_field: Optional[str] = None, lookup_value: Any = None, service: Optional[str] = None
+        self,
+        message: str,
+        *,
+        endpoint: Optional[str] = None,
+        lookup_field: Optional[str] = None,
+        lookup_value: Any = None,
+        service: Optional[str] = None,
+        primary_resource: bool = False,
     ):
         super().__init__(message)
         self.endpoint = endpoint
         self.lookup_field = lookup_field
         self.lookup_value = lookup_value
         self.service = service
-        self.details.update(endpoint=endpoint, lookup_field=lookup_field, lookup_value=lookup_value, service=service)
+        self.primary_resource = primary_resource
+        self.details.update(
+            endpoint=endpoint,
+            lookup_field=lookup_field,
+            lookup_value=lookup_value,
+            service=service,
+            primary_resource=primary_resource,
+        )
 
 
 class APIError(PlatformError):
