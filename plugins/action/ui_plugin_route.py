@@ -13,3 +13,4 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "ui_plugin_route"
     MODEL_CLASS = AnsibleUIPluginRoute
     _DEFAULT_FIELDS_TO_OMIT_ON_UPDATE = frozenset({"is_service_https"})
+    _NORMALIZE_STRING_FIELDS = frozenset({"description", "ui_plugin_path"})

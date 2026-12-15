@@ -12,3 +12,4 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.ca
 class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "ca_certificate"
     MODEL_CLASS = AnsibleCACertificate
+    _NORMALIZE_STRING_FIELDS = frozenset({"pem_data"})

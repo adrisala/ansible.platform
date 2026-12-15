@@ -329,6 +329,7 @@ class BaseResourceActionPlugin(ActionBase):
     # Result fields whose API types intentionally differ from their input
     # argument types. These retain the manager's API-normalized values.
     _PRESERVE_OUTPUT_FIELDS: frozenset = frozenset()
+    _NORMALIZE_STRING_FIELDS: frozenset = frozenset()
 
     _AUTH_PARAMS = frozenset(
         {
@@ -1313,6 +1314,9 @@ class BaseResourceActionPlugin(ActionBase):
                 # Field not returned by API — cannot compare, assume no change
                 continue
             current_val = current_data[key]
+            if key in self._NORMALIZE_STRING_FIELDS and isinstance(desired_val, str) and isinstance(current_val, str):
+                desired_val = desired_val.strip()
+                current_val = current_val.strip()
             if key in self._NULLABLE_FK_FIELDS and desired_val == "":
                 if current_val not in (None, ""):
                     return True
