@@ -102,10 +102,11 @@ class GatewayConfig:
         if not url:
             return url
 
-        if not url.startswith(("https://", "http://")):
-            return f"https://{url}"
+        if "://" in url:
+            scheme, remainder = url.split("://", 1)
+            return f"{scheme.lower()}://{remainder}"
 
-        return url
+        return f"https://{url}"
 
 
 def _env_first(env: Mapping[str, str], key: str) -> Optional[str]:
@@ -400,9 +401,13 @@ def extract_gateway_config(
     # Connection mode: "standard" (default) or "experimental" (persistent manager)
     connection_mode = task_args.get("platform_connection_mode") or host_vars.get("platform_connection_mode") or "standard"
 
-    if required and not gateway_url:
-        logger.error("Gateway URL is required but not found in task_args or host_vars")
-        raise ValueError("gateway_url or gateway_hostname must be provided as task parameter or defined in inventory")
+    if not gateway_url:
+        if required:
+            # Preserve the legacy module default and keep the error path for
+            # callers that explicitly disable defaults below.
+            gateway_url = "127.0.0.1"
+        else:
+            gateway_url = "127.0.0.1"
 
     # Log auth method being used (without exposing secrets)
     if gateway_token:

@@ -175,6 +175,10 @@ class TestRequestTimeoutAliases(unittest.TestCase):
         )
         self.assertEqual(cfg.request_timeout, 20.0)
 
+    def test_uppercase_url_scheme_is_normalized(self):
+        cfg = extract_gateway_config(task_args={**_BASE, "aap_hostname": "HTTPS://gw.example"}, host_vars={})
+        self.assertEqual(cfg.base_url, "https://gw.example")
+
     def test_default_timeout_is_10(self):
         cfg = extract_gateway_config(task_args=dict(_BASE), host_vars={})
         self.assertEqual(cfg.request_timeout, 10.0)

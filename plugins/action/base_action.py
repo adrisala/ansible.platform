@@ -707,7 +707,34 @@ class BaseResourceActionPlugin(ActionBase):
         if task_env:
             self._display.vvvv(f"Forwarding {len(task_env)} task-level env var(s) to manager: {list(task_env.keys())}")
 
-        gateway_config = extract_gateway_config(task_args=self._task.args, host_vars=task_vars, environment=ChainMap(task_env, os.environ))
+        connection_vars = dict(task_vars)
+        connection_keys = {
+            "aap_hostname",
+            "aap_username",
+            "aap_password",
+            "aap_token",
+            "aap_validate_certs",
+            "aap_request_timeout",
+            "aap_max_retries",
+            "aap_retry_backoff_factor",
+            "aap_ca_bundle",
+            "gateway_hostname",
+            "gateway_username",
+            "gateway_password",
+            "gateway_token",
+            "gateway_validate_certs",
+            "gateway_request_timeout",
+            "gateway_ca_bundle",
+            "ansible_platform_ca_bundle",
+        }
+        for key in connection_keys:
+            value = connection_vars.get(key)
+            if isinstance(value, str) and "{{" in value:
+                connection_vars[key] = self._templar.template(value)
+
+        gateway_config = extract_gateway_config(
+            task_args=self._task.args, host_vars=connection_vars, environment=ChainMap(task_env, os.environ)
+        )
 
         # DISPATCHER: Delegate to connection plugin's get_client() when available;
         # otherwise support connection: local by spawning an ephemeral manager.

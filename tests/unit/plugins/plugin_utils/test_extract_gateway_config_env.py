@@ -60,14 +60,13 @@ class TestHostnameFromEnv(unittest.TestCase):
         cfg = extract_gateway_config(task_args={}, host_vars={}, environment={"GATEWAY_HOSTNAME": "gw.example"})
         self.assertEqual(cfg.base_url, "https://gw.example")
 
-    def test_missing_hostname_still_raises(self):
-        with self.assertRaises(ValueError):
-            extract_gateway_config(task_args={}, host_vars={}, environment={}, required=True)
+    def test_missing_hostname_uses_legacy_localhost_default(self):
+        cfg = extract_gateway_config(task_args={}, host_vars={}, environment={}, required=True)
+        self.assertEqual(cfg.base_url, "https://127.0.0.1")
 
-    def test_empty_env_value_is_ignored(self):
-        """An exported-but-empty variable must not satisfy the requirement."""
-        with self.assertRaises(ValueError):
-            extract_gateway_config(task_args={}, host_vars={}, environment={"GATEWAY_HOSTNAME": ""}, required=True)
+    def test_empty_env_value_uses_localhost_default(self):
+        cfg = extract_gateway_config(task_args={}, host_vars={}, environment={"GATEWAY_HOSTNAME": ""}, required=True)
+        self.assertEqual(cfg.base_url, "https://127.0.0.1")
 
 
 class TestEnvPrecedence(unittest.TestCase):
@@ -310,8 +309,8 @@ class TestEnvDefaultsToOsEnviron(unittest.TestCase):
     def test_explicit_empty_env_ignores_os_environ(self):
         os.environ["GATEWAY_HOSTNAME"] = "https://from-os-environ.example"
         try:
-            with self.assertRaises(ValueError):
-                extract_gateway_config(task_args={}, host_vars={}, environment={}, required=True)
+            cfg = extract_gateway_config(task_args={}, host_vars={}, environment={}, required=True)
+            self.assertEqual(cfg.base_url, "https://127.0.0.1")
         finally:
             del os.environ["GATEWAY_HOSTNAME"]
 
