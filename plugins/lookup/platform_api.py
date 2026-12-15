@@ -4,8 +4,6 @@ from __future__ import absolute_import, division, print_function
 
 __metaclass__ = type
 
-import os
-
 DOCUMENTATION = """
 name: platform_api
 author: John Westcott IV (@john-westcott-iv)
@@ -220,6 +218,8 @@ class LookupModule(LookupBase):
 
     def _build_gateway_config(self):
         """Build a GatewayConfig using lookup options, vars, and non-empty env aliases."""
+        import os
+
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
 
         variables = getattr(self, "_lookup_variables", None) or getattr(getattr(self, "_templar", None), "available_variables", {}) or {}
