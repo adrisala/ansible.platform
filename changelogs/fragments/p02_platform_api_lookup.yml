@@ -1,0 +1,13 @@
+---
+bugfixes:
+  - >-
+    platform_api lookup - default to verified TLS and the documented 10-second timeout,
+    support token dictionaries and Gateway/Controller/EDA/Galaxy service validation,
+    and shape Hub list responses consistently.
+  - >-
+    platform_api lookup - preserve server result counts, null/list/datetime query
+    filters, and provide clear errors for return_ids requests without item IDs.
+  - >-
+    platform connection query building - honor configured CA precedence and normalize
+    list filters; job_list page zero is treated as the first page instead of sent to
+    Controller as an invalid page.

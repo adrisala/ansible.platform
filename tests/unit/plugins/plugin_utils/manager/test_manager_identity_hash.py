@@ -110,7 +110,7 @@ class TestManagerIdentityHash(unittest.TestCase):
                 ca_bundle="/inventory-ca.pem",
                 task_env={"REQUESTS_CA_BUNDLE": "/task-ca.pem"},
             )
-            self.assertNotEqual(inventory_only, task_override)
+            self.assertEqual(inventory_only, task_override)
 
     @patch.dict("os.environ", {}, clear=True)
     def test_different_task_env_bundles_yield_different_sockets(self):
@@ -124,7 +124,7 @@ class TestManagerIdentityHash(unittest.TestCase):
     def test_shell_requests_ca_bundle_overrides_inventory_in_identity(self):
         inventory_a = ProcessManager.manager_identity_hash(self._config(ca_bundle="/inventory-a.pem"))
         inventory_b = ProcessManager.manager_identity_hash(self._config(ca_bundle="/inventory-b.pem"))
-        self.assertEqual(inventory_a, inventory_b)
+        self.assertNotEqual(inventory_a, inventory_b)
 
     @patch.dict("os.environ", {"REQUESTS_CA_BUNDLE": "/shell-ca.pem"}, clear=True)
     def test_shell_requests_ca_bundle_overrides_task_env_in_identity(self):

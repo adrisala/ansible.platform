@@ -259,3 +259,44 @@ def test_platform_api_reports_request_error(monkeypatch):
 
     with pytest.raises(AnsibleError, match="API request failed for 'instances': request failed"):
         _new_lookup_plugin().run(["instances"])
+
+
+def test_lookup_extracts_dict_token_and_defaults_secure_timeout(monkeypatch):
+    config = _run_lookup(
+        monkeypatch,
+        {},
+        oauth_token={"token": "TOK123", "id": 7},
+    )
+    assert config.oauth_token == "TOK123"
+    assert config.verify_ssl is True
+    assert config.request_timeout == 10.0
+
+
+def test_lookup_shapes_hub_data_and_ids(monkeypatch):
+    _stub_client(monkeypatch, Mock(return_value={"meta": {"count": 2}, "links": {"next": None}, "data": [{"id": 1}, {"id": 2}]}))
+    lookup = _new_lookup_plugin()
+    assert lookup.run(["api/galaxy/v3/collections/"], return_objects=True) == [{"id": 1}, {"id": 2}]
+
+    _stub_client(monkeypatch, Mock(return_value={"data": [{"name": "no-id"}]}))
+    with pytest.raises(AnsibleError, match="return_ids requested but endpoint item has no id"):
+        _new_lookup_plugin().run(["api/galaxy/v3/collections/"], return_ids=True)
+
+
+def test_lookup_expect_one_uses_server_count(monkeypatch):
+    _stub_client(monkeypatch, Mock(return_value={"count": 9, "results": [{"id": 1}]}))
+    with pytest.raises(AnsibleError, match="obtained 9"):
+        _new_lookup_plugin().run(["users"], expect_one=True)
+
+
+def test_lookup_rejects_unknown_service(monkeypatch):
+    spawn = _stub_client(monkeypatch, Mock())
+    with pytest.raises(AnsibleError, match="unsupported service"):
+        _new_lookup_plugin().run(["users"], service="bogus")
+    spawn.assert_not_called()
+
+
+def test_search_url_preserves_null_and_list_filters(api):
+    url = api._build_url("users", {"username": None, "id__in": [1, 2], "or__status": ["failed", "error"]})
+    assert "username=None" in url
+    assert "id__in=1%2C2" in url
+    assert "or__status=failed" in url and "or__status=error" in url

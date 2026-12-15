@@ -19,6 +19,9 @@ options:
       with E(AAP_HOSTNAME) as a fallback.
     - If value not specified by any means, the value of C(127.0.0.1) will be used
     type: str
+    aliases: [ aap_hostname, gateway_hostname ]
+    vars:
+    - name: aap_hostname
     env:
     - name: AAP_HOSTNAME
     - name: GATEWAY_HOSTNAME
@@ -28,6 +31,9 @@ options:
     - If value not set, the environment variable E(GATEWAY_USERNAME) will be used,
       with E(AAP_USERNAME) as a fallback.
     type: str
+    aliases: [ aap_username, gateway_username ]
+    vars:
+    - name: aap_username
     env:
     - name: AAP_USERNAME
     - name: GATEWAY_USERNAME
@@ -37,6 +43,9 @@ options:
     - If value not set, the environment variable E(GATEWAY_PASSWORD) will be used,
       with E(AAP_PASSWORD) as a fallback.
     type: str
+    aliases: [ aap_password, gateway_password ]
+    vars:
+    - name: aap_password
     env:
     - name: AAP_PASSWORD
     - name: GATEWAY_PASSWORD
@@ -49,6 +58,9 @@ options:
     - If value not set, the environment variable E(GATEWAY_API_TOKEN) will be used,
       with E(AAP_TOKEN) as a fallback.
     type: raw
+    aliases: [ aap_token, gateway_token ]
+    vars:
+    - name: aap_token
     env:
     - name: AAP_TOKEN
     - name: GATEWAY_API_TOKEN
@@ -63,7 +75,9 @@ options:
     env:
     - name: AAP_VALIDATE_CERTS
     - name: GATEWAY_VERIFY_SSL
-    aliases: [ validate_certs ]
+    aliases: [ validate_certs, aap_validate_certs ]
+    vars:
+    - name: aap_validate_certs
   request_timeout:
     description:
     - Specify the timeout Ansible should use in requests to the automation platform gateway.
@@ -74,7 +88,16 @@ options:
     env:
     - name: AAP_REQUEST_TIMEOUT
     - name: GATEWAY_REQUEST_TIMEOUT
-    aliases: [ request_timeout ]
+    aliases: [ request_timeout, aap_request_timeout ]
+    vars:
+    - name: aap_request_timeout
+  ca_bundle:
+    description:
+    - Path to a PEM CA bundle used when TLS verification is enabled.
+    type: path
+    aliases: [ aap_ca_bundle, gateway_ca_bundle ]
+    vars:
+    - name: aap_ca_bundle
   aap_max_retries:
     description:
     - Integer number of retries after the initial request for eligible transient failures.

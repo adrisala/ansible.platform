@@ -533,7 +533,22 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            url = f"{url}?{urlencode(query_params)}"
+            normalized_params = {}
+            for key, value in query_params.items():
+                if isinstance(value, (list, tuple)):
+                    if not value:
+                        normalized_params[key] = None
+                    elif str(key).endswith("__in"):
+                        normalized_params[key] = ",".join(str(item) for item in value)
+                    else:
+                        normalized_params[key] = [str(item) for item in value]
+                elif value is None:
+                    normalized_params[key] = None
+                elif not isinstance(value, (str, int, float, bool)):
+                    normalized_params[key] = str(value)
+                else:
+                    normalized_params[key] = value
+            url = f"{url}?{urlencode(normalized_params, doseq=True)}"
 
         return url
 
@@ -1480,8 +1495,18 @@ class PlatformService(BaseAPIClient):
         """
         self.record_activity()
         url = self._build_url(endpoint, service=service)
-        response = self._make_request("get", url, operation="search_api", resource=endpoint, params=query_params or {})
-        data = response.json()
+        request_kwargs = {"params": query_params or {}}
+        requested_format = (query_params or {}).get("format")
+        if requested_format in {"txt", "ansi", "txt_download"} or endpoint.rstrip("/").endswith("/stdout"):
+            request_kwargs["headers"] = {"Accept": "*/*"}
+        response = self._make_request("get", url, operation="search_api", resource=endpoint, **request_kwargs)
+        try:
+            data = response.json()
+        except (TypeError, ValueError):
+            content_type = (getattr(response, "headers", {}) or {}).get("Content-Type", "")
+            if isinstance(content_type, str) and not content_type.lower().startswith("application/json"):
+                return response.text
+            raise
 
         if return_all:
             if "results" in data:

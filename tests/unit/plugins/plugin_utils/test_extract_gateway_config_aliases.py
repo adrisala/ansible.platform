@@ -276,3 +276,12 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ansible_facts_token_is_used_without_explicit_credentials():
+    cfg = extract_gateway_config(
+        task_args={"aap_hostname": "https://gw.example"},
+        host_vars={"ansible_facts": {"aap_token": {"token": "FACT-TOKEN"}}},
+        environment={},
+    )
+    assert cfg.oauth_token == "FACT-TOKEN"
