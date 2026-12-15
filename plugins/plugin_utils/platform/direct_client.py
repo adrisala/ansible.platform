@@ -654,7 +654,7 @@ class DirectHTTPClient(BaseAPIClient):
                 return False
             raise
         current = json.loads(response.read())
-        if current == data:
+        if self._encrypted_values_match(data, current):
             return False
 
         if data == {}:

@@ -260,6 +260,21 @@ class BaseAPIClient(ABC):
     def _prepare_resource_lookup(self, service: str) -> None:
         """Allow clients to prepare transport headers before a batch lookup."""
 
+    @staticmethod
+    def _encrypted_values_match(desired: Any, current: Any) -> bool:
+        """Compare write-only values without treating the encrypted sentinel as a change."""
+        if current == "$encrypted$":
+            return True
+        if isinstance(desired, dict):
+            return isinstance(current, dict) and all(
+                key in current and BaseAPIClient._encrypted_values_match(value, current[key]) for key, value in desired.items()
+            )
+        if isinstance(desired, list):
+            return isinstance(current, list) and len(desired) == len(current) and all(
+                BaseAPIClient._encrypted_values_match(expected, actual) for expected, actual in zip(desired, current)
+            )
+        return desired == current
+
     def lookup_resource_id(
         self,
         endpoint: str,
