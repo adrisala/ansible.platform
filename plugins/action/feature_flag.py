@@ -13,3 +13,7 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "feature_flag"
     MODEL_CLASS = AnsibleFeatureFlag
     _UNSUPPORTED_OPERATIONS = frozenset({"create", "delete"})
+    _PRESERVE_OUTPUT_FIELDS = frozenset({
+        "ui_name", "condition", "required", "support_level", "visibility",
+        "toggle_type", "description", "support_url", "labels", "state",
+    })

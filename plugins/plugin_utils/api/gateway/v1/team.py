@@ -164,8 +164,10 @@ class TeamTransformMixin_v1(BaseTransformMixin):
             except Exception:
                 pass
 
+        resource = (api_data.get("summary_fields") or {}).get("resource") or api_data.get("resource") or {}
         ansible_data = {
             "name": api_data.get("name", ""),
+            "ansible_id": resource.get("ansible_id") if isinstance(resource, dict) else None,
             "organization": organization,
             "description": api_data.get("description"),
             "id": api_data.get("id"),

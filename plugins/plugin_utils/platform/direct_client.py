@@ -391,7 +391,7 @@ class DirectHTTPClient(BaseAPIClient):
                         if he2.code == 401:
                             # Still 401 after recovery attempt
                             try:
-                                response_body = he2.read()[:500] if hasattr(he2, "read") else str(he2)
+                                response_body = he2.read()[:32768] if hasattr(he2, "read") else str(he2)
                             except Exception:
                                 response_body = str(he2)
                             raise AuthenticationError(
@@ -404,7 +404,7 @@ class DirectHTTPClient(BaseAPIClient):
                 else:
                     # Authentication recovery failed
                     try:
-                        response_body = he.read()[:500] if hasattr(he, "read") else str(he)
+                        response_body = he.read()[:32768] if hasattr(he, "read") else str(he)
                     except Exception:
                         response_body = str(he)
                     raise AuthenticationError(
@@ -416,7 +416,7 @@ class DirectHTTPClient(BaseAPIClient):
 
             # For other HTTP errors, raise appropriate exception
             try:
-                response_body = he.read()[:500] if hasattr(he, "read") else str(he)
+                response_body = he.read()[:32768] if hasattr(he, "read") else str(he)
             except Exception:
                 response_body = str(he)
             raise APIError(

@@ -103,8 +103,10 @@ class OrganizationTransformMixin_v1(BaseTransformMixin):
         """Transform from API format to Ansible format."""
         from ....ansible_models.organization import AnsibleOrganization
 
+        resource = (api_data.get("summary_fields") or {}).get("resource") or api_data.get("resource") or {}
         ansible_data = {
             "name": api_data.get("name", ""),
+            "ansible_id": resource.get("ansible_id") if isinstance(resource, dict) else None,
             "description": api_data.get("description"),
             "id": api_data.get("id"),
             "created": api_data.get("created"),

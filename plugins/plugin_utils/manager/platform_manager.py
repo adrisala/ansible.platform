@@ -231,7 +231,7 @@ class PlatformService(BaseAPIClient):
                     message="Authentication failed: HTTP 401",
                     operation=operation,
                     resource=resource,
-                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:500]},
+                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:32768]},
                 )
 
             response = send_request()
@@ -240,7 +240,7 @@ class PlatformService(BaseAPIClient):
                     message="Authentication failed: HTTP 401",
                     operation=operation,
                     resource=resource,
-                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:500]},
+                    details={"status_code": response.status_code, "url": url, "response_body": response.text[:32768]},
                 )
 
         return response

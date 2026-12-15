@@ -36,6 +36,7 @@ class ActionModule(BaseResourceActionPlugin):
     # change via update.  Suppress the non-digit-name vs digit-string skip
     # in _should_update() so genuine FK changes trigger the update path.
     _MUTABLE_FK_FIELDS = frozenset({"credential_name", "organization_name"})
+    _PRESERVE_OUTPUT_FIELDS = frozenset({"url"})
 
     def _prepare_action(self, tmp: object = None, task_vars: Optional[dict] = None) -> dict:
         """Keep the documented forward_events default from becoming an update request.

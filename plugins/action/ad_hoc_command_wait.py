@@ -82,6 +82,7 @@ class ActionModule(BaseResourceActionPlugin):
             if status in FAILED_STATUSES:
                 result["failed"] = True
                 result["msg"] = f"Ad hoc command {command_id} finished with status: {status}"
+                result["job_data"] = wait_result
 
         except WaitTimeoutError as exc:
             last = exc.last_result or {}

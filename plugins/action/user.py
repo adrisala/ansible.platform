@@ -22,6 +22,8 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "user"
     MODEL_CLASS = AnsibleUser
     _ENFORCED_EMPTY_STRING_FIELDS = frozenset({"email", "first_name", "last_name"})
+    _PRESERVE_OUTPUT_FIELDS = frozenset({"ansible_id"})
+
     LOOKUP_FIELD = "username"
 
     # These fields are removed from the resource payload. Password is excluded
@@ -76,9 +78,9 @@ class ActionModule(BaseResourceActionPlugin):
         """
         if super()._should_update(desired_data, current_data):
             return True
-        raw = self._task.args.get("update_secrets", True)
+        raw = getattr(self, "_validated_params", {}).get("update_secrets", self._task.args.get("update_secrets", True))
         update_secrets = raw if isinstance(raw, bool) else str(raw).lower() not in ("false", "no", "0")
-        if update_secrets and self._task.args.get("password"):
+        if update_secrets and getattr(self, "_validated_params", self._task.args).get("password"):
             return True
         return False
 

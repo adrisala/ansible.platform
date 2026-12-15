@@ -92,11 +92,11 @@ class ActionModule(BaseResourceActionPlugin):
 
     def _should_update(self, desired_data, current_data):
         """Determine whether non-secret credential fields require an update."""
-        raw_update_secrets = self._task.args.get("update_secrets", True)
+        raw_update_secrets = getattr(self, "_validated_params", {}).get("update_secrets", self._task.args.get("update_secrets", True))
         update_secrets = raw_update_secrets if isinstance(raw_update_secrets, bool) else str(raw_update_secrets).lower() not in ("false", "no", "0")
         desired_data = dict(desired_data)
         self._resolve_relationship_ids(desired_data)
-        if update_secrets and self._task.args.get("inputs") is not None:
+        if update_secrets and getattr(self, "_validated_params", self._task.args).get("inputs") is not None:
             # Legacy behavior: update encrypted values on every update when
             # update_secrets is true and inputs were supplied.
             return True
@@ -140,6 +140,7 @@ class ActionModule(BaseResourceActionPlugin):
                 return {"changed": False, "failed": True, "msg": "Failed to copy from '%s': %s" % (copy_from, exc)}
 
         result = super().run(tmp, task_vars)
+        result["copied"] = copied
         if copied:
             result["changed"] = True
         return result

@@ -10,6 +10,7 @@ import logging
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
+MAX_ERROR_RESPONSE_BODY = 32768
 
 
 def format_error_response_body(exception: Exception) -> str:
@@ -351,7 +352,7 @@ def classify_exception(exception: Exception, operation: Optional[str] = None, re
             response_body = getattr(response, "text", None)
         details = {"status_code": status_code, "original_exception": str(exception)}
         if response_body:
-            details["response_body"] = response_body[:500]
+            details["response_body"] = response_body[:MAX_ERROR_RESPONSE_BODY]
         return APIError(
             message=f"{status_code} {str(exception)}" if status_code else str(exception),
             operation=operation,

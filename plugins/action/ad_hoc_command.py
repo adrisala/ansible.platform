@@ -94,6 +94,7 @@ class ActionModule(BaseResourceActionPlugin):
             result.update(self._extract_launch_metadata(wait_result))
             if failed:
                 result["msg"] = "Ad hoc command %s finished with status: %s" % (job_id, final_status)
+                result["job_data"] = wait_result
         except WaitTimeoutError as exc:
             lr = exc.last_result or {}
             result.update(

@@ -581,6 +581,7 @@ class BaseResourceActionPlugin(ActionBase):
         validated_input = self._validate_action_input()
         argspec = validated_input.argspec
         validated_params = validated_input.validated_params
+        self._validated_params = validated_params
         warnings = getattr(validated_input, "warnings", [])
         if warnings:
             result.setdefault("warnings", []).extend(warnings)
@@ -1071,7 +1072,12 @@ class BaseResourceActionPlugin(ActionBase):
 
         # Check for errors
         if result.error_messages:
-            error_msg = f"{direction.title()} validation failed: " + ", ".join(result.error_messages)
+            messages = []
+            for message in result.error_messages:
+                if ". Supported parameters include:" in message and not message.startswith("Unsupported parameters"):
+                    message = "Unsupported parameters for %s module: %s" % (self.MODULE_NAME, message)
+                messages.append(message)
+            error_msg = f"{direction.title()} validation failed: " + ", ".join(messages)
             raise AnsibleError(error_msg)
 
         self._display.vvvv(f"Validation successful for {direction}")
@@ -1369,7 +1375,7 @@ class BaseResourceActionPlugin(ActionBase):
         """
         strip_from_resource = self._ANSIBLE_DIRECTIVES | (self._READ_ONLY_FIELDS - {"id"}) | {"changed"}
         argspec_fields = set(argspec.get("argument_spec", {}).keys())
-        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS
+        argspec_resource_fields = (argspec_fields - self._ANSIBLE_DIRECTIVES) | {"id"} | self._PRESERVE_RESULT_ID_FIELDS | self._PRESERVE_OUTPUT_FIELDS
         filtered = {k: v for k, v in manager_result.items() if k in argspec_resource_fields}
         # The API returns these URI lists as whitespace-separated strings. Split
         # them before Ansible's list validator can treat URI commas as separators.
@@ -1630,14 +1636,14 @@ class BaseResourceActionPlugin(ActionBase):
                         }
                     )
                 else:
+                    check_id = getattr(resource, "id", None)
+                    check_output = {self.LOOKUP_FIELD: lookup_val, "id": check_id}
                     result.update(
                         {
                             "changed": True,
                             "failed": False,
-                            self.MODULE_NAME: {
-                                self.LOOKUP_FIELD: lookup_val,
-                                "id": getattr(resource, "id", None),
-                            },
+                            self.MODULE_NAME: check_output,
+                            "id": check_id,
                         }
                     )
                 return result

@@ -13,3 +13,4 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "team"
     MODEL_CLASS = AnsibleTeam
     _ENFORCED_EMPTY_STRING_FIELDS = frozenset({"description"})
+    _PRESERVE_OUTPUT_FIELDS = frozenset({"ansible_id"})

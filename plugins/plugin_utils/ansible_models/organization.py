@@ -40,6 +40,7 @@ class AnsibleOrganization:
 
     # Read-only fields (populated from API responses)
     id: Optional[int] = None
+    ansible_id: Optional[str] = None
     created: Optional[str] = None
     modified: Optional[str] = None
     url: Optional[str] = None

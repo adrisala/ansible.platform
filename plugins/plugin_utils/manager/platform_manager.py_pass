@@ -202,7 +202,7 @@ class PlatformService(BaseAPIClient):
                                 details={
                                     'status_code': response.status_code,
                                     'url': url,
-                                    'response_body': response.text[:500]
+                                    'response_body': response.text[:32768]
                                 },
                                 status_code=response.status_code
                             )
@@ -215,7 +215,7 @@ class PlatformService(BaseAPIClient):
                             details={
                                 'status_code': response.status_code,
                                 'url': url,
-                                'response_body': response.text[:500]
+                                'response_body': response.text[:32768]
                             },
                             status_code=response.status_code
                         )
