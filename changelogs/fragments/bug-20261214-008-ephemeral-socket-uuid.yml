@@ -1,0 +1,2 @@
+bugfixes:
+  - Use UUID-backed ephemeral manager socket identifiers to prevent concurrent playbooks from deleting each other's live sockets (BUG-20261214-008).
