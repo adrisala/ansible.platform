@@ -1,0 +1,2 @@
+bugfixes:
+  - Make the ``platform_api`` lookup honor ``aap_*`` connection variables from the current play variables (BUG-20261214-111).
