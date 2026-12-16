@@ -1,7 +1,39 @@
 ---
 requires_ansible: ">=2.16.0"
 plugin_routing:
-  lookup:
+  module:
+    credential:
+      redirect: ansible.platform.controller_credential
+      deprecation:
+        removal_version: "2027.0.0"
+        warning_text: Use ansible.platform.controller_credential instead.
+    credential_type:
+      redirect: ansible.platform.controller_credential_type
+    credential_input_source:
+      redirect: ansible.platform.controller_credential_input_source
+    project:
+      redirect: ansible.platform.controller_project
+      deprecation:
+        removal_version: "2027.0.0"
+        warning_text: Use ansible.platform.controller_project or ansible.platform.eda_project explicitly.
+    controller_token:
+      redirect: ansible.platform.eda_controller_token
+    activation:
+      redirect: ansible.platform.rulebook_activation
+    credential_info:
+      redirect: ansible.platform.eda_credential
+    credential_type_info:
+      redirect: ansible.platform.eda_credential_type
+    credential_input_source_info:
+      redirect: ansible.platform.eda_credential_input_source
+    decision_environment_info:
+      redirect: ansible.platform.decision_environment
+    event_stream_info:
+      redirect: ansible.platform.event_stream
+    project_info:
+      redirect: ansible.platform.eda_project
+    rulebook_activation_info:
+      redirect: ansible.platform.rulebook_activation
     gateway_api:
       redirect: ansible.platform.platform_api
       deprecation:

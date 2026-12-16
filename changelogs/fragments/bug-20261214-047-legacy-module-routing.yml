@@ -1,0 +1,3 @@
+
+deprecations:
+  - Add runtime module redirects for renamed ``awx.awx`` and ``ansible.eda`` resource names, including Controller and EDA replacements (BUG-20261214-047).
