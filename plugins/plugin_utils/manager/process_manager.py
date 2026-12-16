@@ -479,7 +479,9 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
     task_suffix = format(int(time.monotonic() * 1000) % 65536, "04x")
     identifier = f"e{host_hash}{task_suffix}"
 
-    socket_dir = Path("/tmp") / "ap"
+    import tempfile
+
+    socket_dir = Path(tempfile.gettempdir()) / f"ap_{os.getuid()}"
     socket_dir.mkdir(exist_ok=True, parents=True)
 
     conn_info = ProcessManager.generate_connection_info(identifier=identifier, socket_dir=socket_dir, gateway_config=gateway_config, task_env=task_env)

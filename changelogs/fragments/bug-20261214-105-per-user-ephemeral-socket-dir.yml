@@ -1,0 +1,2 @@
+bugfixes:
+  - Use a per-user ephemeral manager socket directory so one local user cannot chmod the shared directory and block other users (BUG-20261214-105).
