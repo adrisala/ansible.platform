@@ -48,7 +48,6 @@ import json
 import logging
 import os
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
 
@@ -93,6 +92,26 @@ class Connection(ConnectionBase):
         self._connected = True
         return self
 
+    @staticmethod
+    def _target_task_vars(task_vars: dict) -> dict:
+        """Return delegated host variables when Ansible is executing a delegated task."""
+        delegated = task_vars.get("ansible_delegated_vars") or {}
+        if len(delegated) == 1:
+            values = next(iter(delegated.values()))
+            if isinstance(values, dict):
+                merged = dict(task_vars)
+                merged.update(values)
+                return merged
+        return task_vars
+
+    @classmethod
+    def _target_hostname(cls, task_vars: dict) -> str:
+        """Return the inventory hostname that owns the active connection."""
+        delegated = task_vars.get("ansible_delegated_vars") or {}
+        if len(delegated) == 1:
+            return str(next(iter(delegated)))
+        return task_vars.get("inventory_hostname", "localhost")
+
     def get_client(
         self, task_vars: dict, gateway_config: "GatewayConfig", task_env: Optional[dict] = None
     ) -> Tuple[Union["DirectHTTPClient", "ManagerRPCClient"], Optional[Dict[str, Any]]]:
@@ -120,6 +139,8 @@ class Connection(ConnectionBase):
             - client: DirectHTTPClient or ManagerRPCClient
             - facts_dict: Dict with facts to set (only for persistent mode), None otherwise
         """
+        task_vars = self._target_task_vars(task_vars)
+
         # DISPATCHER: Determine which client to use based on configuration
         # NOTE: This dispatcher is only reached if action plugin doesn't delegate to module
         # In direct mode, action plugin should delegate to regular module (which can use Request())
@@ -137,7 +158,7 @@ class Connection(ConnectionBase):
         except (AttributeError, KeyError):
             # Option not defined, check variables (P3: ansible_platform_use_persistent_connection; alias ansible_platform_persistent)
             hostvars = task_vars.get("hostvars", {})
-            inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+            inventory_hostname = self._target_hostname(task_vars)
             host_vars = hostvars.get(inventory_hostname, {})
             raw = (
                 host_vars.get("ansible_platform_use_persistent_connection")
@@ -180,13 +201,12 @@ class Connection(ConnectionBase):
             logger.debug("Platform connection (direct mode): Spawning ephemeral manager (will be shut down after task)")
 
             # Get inventory hostname for unique identifier
-            inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+            inventory_hostname = self._target_hostname(task_vars)
             logger.debug("Inventory hostname: %s", inventory_hostname)
 
             # Use a very short identifier to avoid "AF_UNIX path too long" error
             # Unix domain socket paths are limited to ~104 characters on macOS
             import hashlib
-            import time
 
             host_hash = hashlib.sha256(inventory_hostname.encode()).hexdigest()[:4]
             # Include a per-invocation suffix so loop iterations on the same host
@@ -194,20 +214,15 @@ class Connection(ConnectionBase):
             # new manager at the same path as iteration N, but the action plugin
             # still holds a proxy referencing the old (now dead) manager's object
             # ident, causing a KeyError in multiprocessing.managers.serve_client.
-            task_suffix = format(int(time.monotonic() * 1000) % 65536, "04x")
+            import secrets
+
+            task_suffix = secrets.token_hex(8)
             identifier = f"e{host_hash}{task_suffix}"  # "e" + host + per-task suffix
             logger.debug("Generated identifier: %s", identifier)
 
             # Generate connection info with shorter socket directory
-            socket_dir = Path("/tmp") / "ap"  # Very short path to avoid AF_UNIX limit
+            socket_dir = ProcessManager.get_socket_dir("ephemeral")
             logger.debug("Socket directory: %s", socket_dir)
-
-            try:
-                socket_dir.mkdir(exist_ok=True, parents=True)  # Ensure directory exists
-                logger.debug("Created socket directory: %s", socket_dir)
-            except Exception as e:
-                logger.error("Failed to create socket directory %s: %s", socket_dir, e)
-                raise
 
             logger.debug("Generating connection info...")
             conn_info = ProcessManager.generate_connection_info(identifier=identifier, socket_dir=socket_dir, gateway_config=gateway_config, task_env=task_env)
@@ -217,9 +232,9 @@ class Connection(ConnectionBase):
             authkey_b64 = conn_info.authkey_b64
             logger.debug("Socket path: %s (length: %s)", socket_path, len(socket_path))
 
-            # Clean up old socket if exists
-            logger.debug("Cleaning up old socket if exists...")
-            ProcessManager.cleanup_old_socket(socket_path)
+            # The random per-invocation identifier means a live socket should
+            # never be reused or unlinked here.
+            logger.debug("Using unique ephemeral socket: %s", socket_path)
 
             # Get path to manager process script
             # __file__ is plugins/connection/platform.py
@@ -251,6 +266,12 @@ class Connection(ConnectionBase):
                 owner_pid=os.getppid(),
                 task_env=task_env,
             )
+            ProcessManager.write_manager_meta(
+                socket_path,
+                ProcessManager.manager_meta(
+                    process, authkey_b64, gateway_config.base_url, owner_pid=os.getppid(), identifier=identifier
+                ),
+            )
             logger.debug("Manager process spawned with PID: %s", process.pid)
 
             # Wait for manager to start and create socket
@@ -277,6 +298,9 @@ class Connection(ConnectionBase):
         # Mark the client as ephemeral (should be shut down after task)
         client._ephemeral = True
         client.socket_path = socket_path  # Store for cleanup
+        client._process = process
+        client._authkey_b64 = authkey_b64
+        client._gateway_url = gateway_config.base_url
 
         logger.info("Ephemeral manager spawned for %s at %s", gateway_config.base_url, socket_path)
 
@@ -299,14 +323,19 @@ class Connection(ConnectionBase):
         logger.debug("Platform connection (persistent mode): Getting or spawning manager")
 
         # Get inventory hostname
-        inventory_hostname = task_vars.get("inventory_hostname", "localhost")
+        inventory_hostname = self._target_hostname(task_vars)
 
         # Generate deterministic connection info based on credentials + host.
         # If an existing manager is already running for these credentials, the
         # socket path will match and we can reuse it.
-        socket_dir = Path(tempfile.gettempdir()) / "ansible_platform"
+        socket_dir = ProcessManager.get_socket_dir("persistent")
+        owner_pid = os.getppid()
         conn_info = ProcessManager.generate_connection_info(
-            identifier=inventory_hostname, socket_dir=socket_dir, gateway_config=gateway_config, task_env=task_env
+            identifier=inventory_hostname,
+            socket_dir=socket_dir,
+            gateway_config=gateway_config,
+            task_env=task_env,
+            owner_pid=owner_pid,
         )
 
         expected_socket_path = str(conn_info.socket_path)
@@ -333,6 +362,10 @@ class Connection(ConnectionBase):
                     if candidate_authkey_b64 and Path(expected_socket_path).is_socket():
                         authkey = base64.b64decode(candidate_authkey_b64)
                         client = ManagerRPCClient(gateway_config.base_url, expected_socket_path, authkey)
+                        client._persistent = True
+                        client._authkey_b64 = candidate_authkey_b64
+                        client._gateway_url = gateway_config.base_url
+                        self._manager_socket_path = expected_socket_path
                         logger.info("Reusing existing persistent manager via meta file (fast path): %s", expected_socket_path)
                         return client, None  # No ansible_facts — secrets stay on disk
                 except Exception as _e:
@@ -370,6 +403,10 @@ class Connection(ConnectionBase):
                         if candidate_authkey_b64 and Path(expected_socket_path).is_socket():
                             authkey = base64.b64decode(candidate_authkey_b64)
                             client = ManagerRPCClient(gateway_config.base_url, expected_socket_path, authkey)
+                            client._persistent = True
+                            client._authkey_b64 = candidate_authkey_b64
+                            client._gateway_url = gateway_config.base_url
+                            self._manager_socket_path = expected_socket_path
                             logger.info("Reusing existing persistent manager via meta file (post-lock check): %s", expected_socket_path)
                             return client, None
                     except Exception as _e:
@@ -389,8 +426,12 @@ class Connection(ConnectionBase):
             authkey = conn_info.authkey
             authkey_b64 = conn_info.authkey_b64
 
-            # Clean up old socket if exists
-            ProcessManager.cleanup_old_socket(socket_path)
+            # Never unlink a socket unless its metadata proves it is stale.
+            if Path(socket_path).exists():
+                if ProcessManager.is_socket_stale(socket_path):
+                    ProcessManager.cleanup_old_socket(socket_path)
+                else:
+                    raise RuntimeError(f"Manager socket is already in use: {socket_path}")
 
             # Get path to manager process script
             script_path = Path(__file__).parent.parent / "plugin_utils" / "manager" / "manager_process.py"
@@ -412,8 +453,16 @@ class Connection(ConnectionBase):
                 gateway_config=gateway_config,
                 authkey_b64=authkey_b64,
                 sys_path=list(sys.path),
-                owner_pid=os.getppid(),
+                owner_pid=owner_pid,
                 task_env=task_env,
+            )
+            # Publish ownership metadata before waiting so a worker timeout
+            # cannot leave an untracked live manager behind.
+            ProcessManager.write_manager_meta(
+                socket_path,
+                ProcessManager.manager_meta(
+                    process, authkey_b64, gateway_config.base_url, owner_pid=owner_pid, identifier=inventory_hostname
+                ),
             )
 
             # Wait for manager to start and create socket
@@ -432,14 +481,21 @@ class Connection(ConnectionBase):
             socket_path_str = str(socket_path)
             _meta_path = socket_path_str + ".meta"
             try:
-                with open(_meta_path, "w") as _mf:
-                    json.dump({"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url}, _mf)
+                ProcessManager.write_manager_meta(
+                    socket_path_str, ProcessManager.manager_meta(
+                        process, authkey_b64, gateway_config.base_url, owner_pid=owner_pid, identifier=inventory_hostname
+                    )
+                )
                 logger.debug("Wrote manager meta file: %s", _meta_path)
             except Exception as _e:
                 logger.warning("Could not write manager meta file %s: %s", _meta_path, _e)
 
             # Connect to manager
             client = ManagerRPCClient(gateway_config.base_url, socket_path_str, authkey)
+            client._persistent = True
+            client._authkey_b64 = authkey_b64
+            client._gateway_url = gateway_config.base_url
+            self._manager_socket_path = socket_path_str
 
             logger.info("Successfully spawned and connected to persistent manager: %s", socket_path_str)
 
@@ -463,7 +519,31 @@ class Connection(ConnectionBase):
         """Not used for platform connection."""
         raise NotImplementedError("Platform connection does not support file transfer")
 
+    def reset(self):
+        """Stop the persistent manager so the next task starts a fresh session."""
+        socket_path = getattr(self, "_manager_socket_path", None)
+        if not socket_path:
+            return
+        meta_path = Path(f"{socket_path}.meta")
+        try:
+            meta = json.loads(meta_path.read_text())
+            authkey_b64 = meta.get("authkey_b64")
+            if authkey_b64 and Path(socket_path).exists():
+                client = ManagerRPCClient(meta.get("gateway_url", ""), socket_path, base64.b64decode(authkey_b64))
+                try:
+                    client.shutdown_manager()
+                finally:
+                    client.close()
+                try:
+                    os.kill(int(meta["pid"]), 15)
+                except (KeyError, OSError, ValueError):
+                    pass
+        except Exception as exc:
+            logger.debug("Persistent manager reset RPC failed: %s", exc)
+        finally:
+            ProcessManager.cleanup_old_socket(socket_path)
+            self._manager_socket_path = None
+
     def close(self):
-        """Close connection - cleanup manager if needed."""
-        # Manager cleanup is handled by action plugin cleanup() method
-        pass
+        """Close the connection object without discarding persistent state."""
+        self._connected = False

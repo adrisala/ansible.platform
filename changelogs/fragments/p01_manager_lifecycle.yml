@@ -1,0 +1,14 @@
+---
+bugfixes:
+  - >-
+    connection manager - isolate persistent and ephemeral managers by user, playbook,
+    gateway, TLS/proxy policy, timeout, and container namespace; shorten socket names
+    for long inventory hostnames and honor explicit TMPDIR values.
+  - >-
+    connection manager - stop placing gateway credentials in manager-process argv,
+    secure manager directories and metadata, clean up ephemeral manager processes and
+    logs, and make stale-socket detection PID/namespace aware.
+  - >-
+    connection manager - validate timeout values before spawning, include the documented
+    persistent_manager_idle_timeout authentication option in resource filtering, support
+    meta reset_connection, and report useful errors when a manager disconnects.

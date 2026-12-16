@@ -14,7 +14,7 @@ from ansible_collections.ansible.platform.plugins.plugin_utils.ansible_models.jo
 from ansible_collections.ansible.platform.plugins.plugin_utils.api.controller.v2.job_launch import (
     JobLaunchTransformMixin_v2,
 )
-from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import WaitTimeoutError, format_exception_message
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.types import build_endpoint_request
 
 _ACTION_ONLY_FIELDS = frozenset({"wait", "interval", "timeout"})
@@ -81,7 +81,7 @@ class ActionModule(BaseResourceActionPlugin):
                 retry=False,
             )
         except Exception as exc:
-            result.update({"changed": False, "failed": True, "msg": str(exc)})
+            result.update({"changed": False, "failed": True, "msg": format_exception_message(exc)})
             return result
 
         job_id = launch_result.get("id") or launch_result.get("job")
@@ -134,7 +134,7 @@ class ActionModule(BaseResourceActionPlugin):
                 {
                     "changed": True,
                     "failed": True,
-                    "msg": str(exc),
+                    "msg": format_exception_message(exc),
                     "id": lr.get("id", job_id),
                     "status": lr.get("status", "unknown"),
                 }

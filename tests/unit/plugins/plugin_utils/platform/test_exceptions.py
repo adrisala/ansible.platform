@@ -72,3 +72,10 @@ def test_format_error_response_body_preserves_long_values_after_string_conversio
 
     assert len(formatted_body) > 1000
     assert "x" * 1100 in formatted_body
+
+
+def test_format_exception_message_describes_disconnected_manager():
+    from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import format_exception_message
+
+    assert format_exception_message(EOFError()) == "Manager process disconnected before returning a result"
+    assert format_exception_message(ValueError("bad input")) == "bad input"

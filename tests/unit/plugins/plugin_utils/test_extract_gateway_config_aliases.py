@@ -175,9 +175,17 @@ class TestRequestTimeoutAliases(unittest.TestCase):
         )
         self.assertEqual(cfg.request_timeout, 20.0)
 
+    def test_uppercase_url_scheme_is_normalized(self):
+        cfg = extract_gateway_config(task_args={**_BASE, "aap_hostname": "HTTPS://gw.example"}, host_vars={})
+        self.assertEqual(cfg.base_url, "https://gw.example")
+
     def test_default_timeout_is_10(self):
         cfg = extract_gateway_config(task_args=dict(_BASE), host_vars={})
         self.assertEqual(cfg.request_timeout, 10.0)
+
+    def test_invalid_inventory_timeout_fails_before_manager_spawn(self):
+        with pytest.raises(ValueError, match="aap_request_timeout must be a number"):
+            extract_gateway_config(task_args=dict(_BASE), host_vars={"aap_request_timeout": "abc"})
 
 
 class TestCaBundleAliases(unittest.TestCase):
@@ -276,3 +284,17 @@ def test_invalid_retry_setting(option, value):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_standard_ansible_connection_aliases_are_supported():
+    cfg = extract_gateway_config(
+        task_args={},
+        host_vars={
+            "ansible_host": "https://gw.example",
+            "ansible_user": "admin",
+            "ansible_password": "secret",
+        },
+    )
+    assert cfg.base_url == "https://gw.example"
+    assert cfg.username == "admin"
+    assert cfg.password == "secret"

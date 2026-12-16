@@ -150,3 +150,36 @@ class TestSpawnEphemeralClientStoresProcess(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestManagerMetadataSecurity(unittest.TestCase):
+    def test_meta_is_private_and_contains_process_identity(self):
+        import os
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            socket_path = str(Path(tmp) / "manager.sock")
+            process = MagicMock(pid=os.getpid())
+            ProcessManager.write_manager_meta(socket_path, ProcessManager.manager_meta(process, "secret", "https://gateway"))
+            meta_path = Path(f"{socket_path}.meta")
+            self.assertEqual(meta_path.stat().st_mode & 0o777, 0o600)
+            data = __import__("json").loads(meta_path.read_text())
+            self.assertEqual(data["authkey_b64"], "secret")
+            self.assertIn("pid_namespace", data)
+            self.assertIn("pid_start_time", data)
+
+    def test_socket_path_uses_per_user_directory(self):
+        import os
+
+        path = ProcessManager.get_socket_dir("ephemeral")
+        self.assertEqual(path.name, f"ap_{os.getuid()}")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+
+    @patch.dict("os.environ", {"TMPDIR": "/tmp/p01-custom"}, clear=True)
+    def test_explicit_tmpdir_is_honored(self):
+        from pathlib import Path
+
+        path = ProcessManager.get_socket_dir("ephemeral")
+        self.assertEqual(path.parent, Path("/tmp/p01-custom"))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o700)

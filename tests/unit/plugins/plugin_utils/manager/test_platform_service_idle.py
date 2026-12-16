@@ -299,7 +299,11 @@ class TestProcessManagerIdleArgv(unittest.TestCase):
                 owner_pid=None,
             )
         cmd = mock_popen.call_args[0][0]
-        self.assertEqual(cmd[-3:], ["123.0", "0", "3"])
+        self.assertEqual(cmd[-3:], ["/tmp/x.sock", "/tmp", "h1"])
+        child_env = mock_popen.call_args.kwargs["env"]
+        self.assertEqual(child_env["ANSIBLE_PLATFORM_GATEWAY_IDLE_TIMEOUT"], "123.0")
+        self.assertEqual(child_env["ANSIBLE_PLATFORM_GATEWAY_MAX_RETRIES"], "0")
+        self.assertEqual(child_env["ANSIBLE_PLATFORM_GATEWAY_RETRY_BACKOFF"], "3")
 
 
 if __name__ == "__main__":

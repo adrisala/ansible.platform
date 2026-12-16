@@ -51,59 +51,70 @@ def _redact_argv(argv=None):
 def main():
     """Main entry point for the manager process."""
 
-    # Write startup marker immediately — credentials at argv[6] and argv[7] are masked
-    def _safe_argv():
-        """Return sys.argv with credential positions (password, token) replaced by '***'."""
-        safe = list(sys.argv)
-        for i in (6, 7):
-            if i < len(safe) and safe[i]:
-                safe[i] = "***"
-        return safe
-
-    try:
-        marker = Path("/tmp/ansible_platform_manager_started.txt")
-        with open(marker, "a") as f:
-            f.write(f"Script started with {len(sys.argv)} args\n")
-            f.write(f"Args: {_redact_argv()}\n")
-    except Exception:
-        pass
-
-    if len(sys.argv) < 10:
-        print(f"ERROR: Expected at least 9 args, got {len(sys.argv) - 1}", file=sys.stderr)
+    # The child receives gateway settings through its private environment.
+    # Keep a compatibility fallback for manually-invoked legacy workers, but
+    # never use that path from ProcessManager.spawn_manager_process().
+    if len(sys.argv) < 4 or ("ANSIBLE_PLATFORM_GATEWAY_URL" not in os.environ and len(sys.argv) < 10):
+        print(f"ERROR: Expected manager arguments, got {len(sys.argv) - 1}", file=sys.stderr)
         print(f"Args received: {_redact_argv()}", file=sys.stderr)
         sys.exit(1)
 
-    marker = Path("/tmp/ansible_platform_manager_started.txt")
-
-    def log_marker(msg):
-        try:
-            with open(marker, "a") as f:
-                f.write(f"{msg}\n")
-        except Exception:
-            pass
-
-    log_marker("Parsing arguments...")
     socket_path = sys.argv[1]
     socket_dir = sys.argv[2]
     inventory_hostname = sys.argv[3]
-    gateway_url = sys.argv[4]
-    gateway_username = sys.argv[5] or None
-    gateway_password = sys.argv[6] or None
-    gateway_token = sys.argv[7] or None
-    gateway_validate_certs = sys.argv[8].lower() == "true"
-    gateway_request_timeout = float(sys.argv[9])
-    pm_idle_timeout_arg = float(sys.argv[10]) if len(sys.argv) > 10 else 3600.0
-    max_retries = int(sys.argv[11]) if len(sys.argv) > 11 and sys.argv[11] else None
-    retry_backoff_factor = int(sys.argv[12]) if len(sys.argv) > 12 and sys.argv[12] else None
-    log_marker("Arguments parsed successfully")
+    marker = Path(socket_dir) / f"manager_started_{inventory_hostname}.log"
+    error_log = Path(socket_dir) / f"manager_error_{inventory_hostname}.log"
+    stderr_log = Path(socket_dir) / f"manager_stderr_{inventory_hostname}.log"
 
+    def log_marker(msg):
+        try:
+            marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(fd, f"{msg}\n".encode("utf-8"))
+            finally:
+                os.close(fd)
+        except Exception:
+            pass
+
+    log_marker(f"Script started with {len(sys.argv)} args")
+    log_marker(f"Args: {_redact_argv()}")
     log_marker("Reading environment variables...")
+
+    def _setting(name, legacy_index=None, default=""):
+        value = os.environ.get(name)
+        if value is not None:
+            return value
+        if legacy_index is not None and len(sys.argv) > legacy_index:
+            return sys.argv[legacy_index]
+        return default
+
+    try:
+        gateway_url = _setting("ANSIBLE_PLATFORM_GATEWAY_URL", 4)
+        gateway_username = _setting("ANSIBLE_PLATFORM_GATEWAY_USERNAME", 5) or None
+        gateway_password = _setting("ANSIBLE_PLATFORM_GATEWAY_PASSWORD", 6) or None
+        gateway_token = _setting("ANSIBLE_PLATFORM_GATEWAY_TOKEN", 7) or None
+        gateway_validate_certs = _setting("ANSIBLE_PLATFORM_GATEWAY_VERIFY_SSL", 8, "true").lower() == "true"
+        gateway_request_timeout = float(_setting("ANSIBLE_PLATFORM_GATEWAY_REQUEST_TIMEOUT", 9, "10.0"))
+        pm_idle_timeout_arg = float(_setting("ANSIBLE_PLATFORM_GATEWAY_IDLE_TIMEOUT", 10, "3600.0"))
+        max_retries_raw = _setting("ANSIBLE_PLATFORM_GATEWAY_MAX_RETRIES", 11)
+        retry_backoff_raw = _setting("ANSIBLE_PLATFORM_GATEWAY_RETRY_BACKOFF", 12)
+        max_retries = int(max_retries_raw) if max_retries_raw else None
+        retry_backoff_factor = int(retry_backoff_raw) if retry_backoff_raw else None
+    except (TypeError, ValueError) as exc:
+        error_log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        error_log.write_text(f"Invalid manager configuration: {exc}\n")
+        print(f"ERROR: Invalid manager configuration: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     sys_path_b64 = os.environ.get("ANSIBLE_PLATFORM_SYS_PATH", "")
     authkey_b64 = os.environ.get("ANSIBLE_PLATFORM_AUTHKEY", "")
     owner_pid_str = os.environ.get("ANSIBLE_PLATFORM_OWNER_PID", "")
     log_marker(f"Got sys_path_b64 length: {len(sys_path_b64)}")
     log_marker(f"Got authkey_b64 length: {len(authkey_b64)}")
     log_marker(f"Got owner_pid: {owner_pid_str}")
+
+    log_marker("Arguments parsed successfully")
 
     log_marker("Decoding sys.path...")
     try:
@@ -115,9 +126,6 @@ def main():
         sys.exit(1)
 
     log_marker("Setting up logging...")
-    stderr_log = Path(socket_dir) / f"manager_stderr_{inventory_hostname}.log"
-    error_log = Path(socket_dir) / f"manager_error_{inventory_hostname}.log"
-
     try:
         sys.stderr = open(stderr_log, "w", buffering=1)
         sys.stdout = open(stderr_log, "a", buffering=1)
@@ -332,6 +340,12 @@ def main():
                             pass  # Process exists but owned by another user — keep running
                 try:
                     _shutdown_service()
+                except Exception:
+                    pass
+                try:
+                    from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import ProcessManager
+
+                    ProcessManager.cleanup_old_socket(socket_path)
                 except Exception:
                     pass
                 os._exit(0)

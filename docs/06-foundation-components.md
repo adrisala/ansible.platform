@@ -330,8 +330,8 @@ class GatewayConfig:
 
 - **Default**: `3600.0` seconds (1 hour)
 - **Configurable via**:
-  - Task argument: `gateway_idle_timeout` (int/float in seconds)
-  - Host variable: `ansible_platform_manager_idle_timeout` (int/float in seconds)
+  - Task argument: `persistent_manager_idle_timeout` (int/float in seconds)
+  - Host variable: `persistent_manager_idle_timeout` (int/float in seconds)
   - Task arg takes priority over host var
 - **Behavior**:
   - When set to `0`, idle timeout is disabled (manager runs indefinitely)
@@ -368,7 +368,7 @@ Extracts (in priority order):
 6. `gateway_validate_certs` (default `True`)
 7. `gateway_request_timeout` (default `10.0`)
 8. `platform_connection_mode` (default `"standard"`)
-9. `gateway_idle_timeout` (default `3600.0`)
+9. `persistent_manager_idle_timeout` (default `3600.0`)
 
 ---
 
@@ -791,21 +791,20 @@ def cleanup(self, force: bool = False):
 
 The subprocess that runs the persistent manager. Handles lazy initialization, idle monitoring, and graceful shutdown.
 
-### Subprocess Argument Layout
+### Subprocess Argument and Environment Layout
+
+The child argv contains only non-sensitive routing data:
 
 ```
 sys.argv[0] = script path
-sys.argv[1] = socket_path (Unix domain socket path)
-sys.argv[2] = socket_dir (directory containing socket)
-sys.argv[3] = identifier (inventory hostname or unique ID)
-sys.argv[4] = base_url (gateway URL)
-sys.argv[5] = username (API username)
-sys.argv[6] = password (API password)
-sys.argv[7] = oauth_token (API token)
-sys.argv[8] = verify_ssl (bool as string "true" / "false")
-sys.argv[9] = request_timeout (float as string)
-sys.argv[10] = idle_timeout (float as string, seconds)
+sys.argv[1] = socket_path
+sys.argv[2] = socket_dir
+sys.argv[3] = short manager identifier
 ```
+
+Gateway URL, username, password, token, TLS policy, request timeout, idle timeout,
+and retry settings are passed through child-only `ANSIBLE_PLATFORM_GATEWAY_*`
+environment variables so credentials are not visible through `ps` or `/proc/<pid>/cmdline`.
 
 ### `_compute_poll_interval(idle_timeout: float) -> int`
 
@@ -815,9 +814,6 @@ Determines how often the idle monitor thread checks `should_exit_for_idle()`:
 def _compute_poll_interval(idle_timeout: float) -> int:
     """
     Compute the poll interval (in seconds) for the idle monitor.
-
-    Environment variable `ANSIBLE_PLATFORM_IDLE_POLL_SECONDS` overrides
-    the adaptive calculation (useful for testing).
 
     Adaptive formula: max(5, min(60, int(idle_timeout / 10)))
     - Minimum 5s (don't hammer the clock)
@@ -830,11 +826,6 @@ def _compute_poll_interval(idle_timeout: float) -> int:
     Returns:
         Poll interval in seconds (int)
     """
-    env_override = os.environ.get("ANSIBLE_PLATFORM_IDLE_POLL_SECONDS")
-    if env_override:
-        # Must use int(float(...)) to handle env strings like "2.5"
-        return int(float(env_override))
-    
     return max(5, min(60, int(idle_timeout / 10)))
 ```
 

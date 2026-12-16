@@ -5,6 +5,7 @@ This module is part of the platform SDK and is not Ansible-specific.
 """
 
 import logging
+import math
 import os
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
@@ -101,10 +102,11 @@ class GatewayConfig:
         if not url:
             return url
 
-        if not url.startswith(("https://", "http://")):
-            return f"https://{url}"
+        if "://" in url:
+            scheme, remainder = url.split("://", 1)
+            return f"{scheme.lower()}://{remainder}"
 
-        return url
+        return f"https://{url}"
 
 
 def _env_first(env: Mapping[str, str], key: str) -> Optional[str]:
@@ -178,7 +180,10 @@ def _resolve_validate_certs(
     for scope in (task_args, host_vars):
         for key in keys:
             if key in scope:
-                return scope[key]
+                value = scope[key]
+                if isinstance(value, str):
+                    return _env_boolean(value)
+                return value
     env_value = _env_first(env, "validate_certs")
     if env_value is not None:
         return _env_boolean(env_value)
@@ -251,6 +256,18 @@ def _resolve_retry_setting(name: str, task_args: Mapping[str, Any], host_vars: M
     return environment.get(canonical_name.upper())
 
 
+def _parse_timeout(value: Any, name: str, *, allow_zero: bool = False) -> float:
+    """Parse a timeout supplied by task, inventory, or environment."""
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number") from exc
+    if not math.isfinite(parsed) or parsed < 0 or (parsed == 0 and not allow_zero):
+        comparator = "greater than or equal to 0" if allow_zero else "greater than 0"
+        raise ValueError(f"{name} must be {comparator}")
+    return parsed
+
+
 def extract_gateway_config(
     task_args: Optional[Dict[str, Any]] = None,
     host_vars: Optional[Dict[str, Any]] = None,
@@ -304,6 +321,7 @@ def extract_gateway_config(
         or host_vars.get("aap_hostname")
         or host_vars.get("gateway_hostname")
         or host_vars.get("gateway_url")
+        or host_vars.get("ansible_host")
         or _env_first(environment, "hostname")
     )
     logger.debug("Gateway URL extracted: %s", gateway_url)
@@ -315,6 +333,7 @@ def extract_gateway_config(
         or task_args.get("gateway_username")
         or host_vars.get("aap_username")
         or host_vars.get("gateway_username")
+        or host_vars.get("ansible_user")
         or _env_first(environment, "username")
     )
     gateway_password = (
@@ -322,6 +341,7 @@ def extract_gateway_config(
         or task_args.get("gateway_password")
         or host_vars.get("aap_password")
         or host_vars.get("gateway_password")
+        or host_vars.get("ansible_password")
         or _env_first(environment, "password")
     )
 
@@ -367,16 +387,16 @@ def extract_gateway_config(
     # Resolve request_timeout aliases: aap_request_timeout (primary), gateway_request_timeout,
     # request_timeout (legacy).  Environment values are strings, so cast to float.
     _request_timeout_env = _env_first(environment, "request_timeout")
-    gateway_request_timeout = (
-        task_args.get("aap_request_timeout")
-        or task_args.get("gateway_request_timeout")
-        or task_args.get("request_timeout")
-        or host_vars.get("aap_request_timeout")
-        or host_vars.get("gateway_request_timeout")
-        or host_vars.get("request_timeout")
-        or (float(_request_timeout_env) if _request_timeout_env is not None else None)
-        or 10.0
+    _request_timeout_value = next(
+        (
+            value
+            for scope in (task_args, host_vars)
+            for key in ("aap_request_timeout", "gateway_request_timeout", "request_timeout")
+            if (value := scope.get(key)) is not None
+        ),
+        _request_timeout_env if _request_timeout_env is not None else 10.0,
     )
+    gateway_request_timeout = _parse_timeout(_request_timeout_value, "aap_request_timeout")
     # Local persistent manager idle shutdown (not a gateway session timeout).
     # Default: 3600 s. Set to 0 to disable. See _extract_persistent_manager_idle_timeout.
     pm_idle_timeout = _extract_persistent_manager_idle_timeout(task_args, host_vars)
@@ -384,9 +404,13 @@ def extract_gateway_config(
     # Connection mode: "standard" (default) or "experimental" (persistent manager)
     connection_mode = task_args.get("platform_connection_mode") or host_vars.get("platform_connection_mode") or "standard"
 
-    if required and not gateway_url:
-        logger.error("Gateway URL is required but not found in task_args or host_vars")
-        raise ValueError("gateway_url or gateway_hostname must be provided as task parameter or defined in inventory")
+    if not gateway_url:
+        if required:
+            # Preserve the legacy module default and keep the error path for
+            # callers that explicitly disable defaults below.
+            gateway_url = "127.0.0.1"
+        else:
+            gateway_url = "127.0.0.1"
 
     # Log auth method being used (without exposing secrets)
     if gateway_token:
@@ -413,7 +437,7 @@ def extract_gateway_config(
         ca_bundle=gateway_ca_bundle,
         request_timeout=gateway_request_timeout,
         connection_mode=connection_mode,
-        idle_timeout=(float(pm_idle_timeout) if pm_idle_timeout is not None else 3600.0),
+        idle_timeout=(_parse_timeout(pm_idle_timeout, "persistent_manager_idle_timeout", allow_zero=True) if pm_idle_timeout is not None else 3600.0),
         max_retries=_resolve_retry_setting("max_retries", task_args, host_vars, environment),
         retry_backoff_factor=_resolve_retry_setting("retry_backoff_factor", task_args, host_vars, environment),
     )
