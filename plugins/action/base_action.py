@@ -629,6 +629,13 @@ class BaseResourceActionPlugin(ActionBase):
         if not argspec:
             raise AnsibleError("Could not load DOCUMENTATION for %s module" % self.MODULE_NAME)
 
+        # Normalize Ansible tagged dates, datetimes, vault values, and other
+        # JSON-compatible tagged types before custom action code or transforms
+        # hand the values to plain ``json.dumps``.
+        from ansible.module_utils.common.json import AnsibleJSONEncoder
+
+        self._task.args = json.loads(json.dumps(self._task.args, cls=AnsibleJSONEncoder))
+
         # Ansible's required and conditional constraints check whether a key is
         # present, even when its value is None. Normal resource payloads omit
         # None, so treat it as absent during validation; composite imports opt

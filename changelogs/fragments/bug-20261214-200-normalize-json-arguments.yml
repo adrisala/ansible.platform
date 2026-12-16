@@ -1,0 +1,2 @@
+bugfixes:
+  - Normalize Ansible tagged dates, datetimes, and vault values before Platform action arguments are serialized as JSON (BUG-20261214-200).
