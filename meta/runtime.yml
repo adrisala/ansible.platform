@@ -38,6 +38,8 @@ action_groups:
     - ui_plugin_route
     - user
   eda:
+    - user
+    - role_team_assignment
     - decision_environment
     - eda_controller_token
     - eda_credential
@@ -48,6 +50,13 @@ action_groups:
     - eda_credential_type
     - event_stream
   controller:
+    - organization
+    - team
+    - user
+    - role_definition
+    - role_user_assignment
+    - role_team_assignment
+    - settings
     - controller_settings
     - job_template
     - controller_credential_type

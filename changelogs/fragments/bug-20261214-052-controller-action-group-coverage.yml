@@ -1,0 +1,2 @@
+feature:
+  - Include shared organization, team, user, role-assignment, role-definition, and settings modules in the Controller action group for namespace-migration compatibility (BUG-20261214-052).
