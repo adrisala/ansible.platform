@@ -1,0 +1,2 @@
+ci:
+  - Declare unit-test dependencies and make action-plugin imports safe in ansible-test's restricted modules context (BUG-20261214-110).
