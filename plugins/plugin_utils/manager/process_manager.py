@@ -287,6 +287,9 @@ class ProcessManager:
 
         env["ANSIBLE_PLATFORM_SYS_PATH"] = sys_path_b64
         env["ANSIBLE_PLATFORM_AUTHKEY"] = authkey_b64
+        env["ANSIBLE_PLATFORM_GATEWAY_USERNAME"] = str(gateway_config.username or "")
+        env["ANSIBLE_PLATFORM_GATEWAY_PASSWORD"] = str(gateway_config.password or "")
+        env["ANSIBLE_PLATFORM_GATEWAY_TOKEN"] = str(gateway_config.oauth_token or "")
         if owner_pid is not None:
             # The manager will watch this PID and self-terminate when it exits.
             # Pass the main ansible-playbook process PID so the manager dies
@@ -304,9 +307,9 @@ class ProcessManager:
             socket_dir,
             identifier,
             str(gateway_config.base_url),
-            str(gateway_config.username) if gateway_config.username else "",
-            str(gateway_config.password) if gateway_config.password else "",
-            str(gateway_config.oauth_token) if gateway_config.oauth_token else "",
+            "",
+            "",
+            "",
             str(gateway_config.verify_ssl),
             str(gateway_config.request_timeout),
             str(gateway_config.idle_timeout),
