@@ -1,0 +1,2 @@
+bugfixes:
+  - Make ``platform_api expect_one`` validate the server-reported match count instead of only the current page length (BUG-20261214-256).

@@ -287,8 +287,12 @@ class LookupModule(LookupBase):
                 raise AnsibleError("Did not obtain a list or detail view at '{0}', and expect_objects or expect_one is set to True".format(endpoint))
 
         if self.get_option("expect_one"):
-            if "results" in return_data and len(return_data["results"]) != 1:
-                raise AnsibleError("Expected one object from endpoint {0}, but obtained {1} from API".format(endpoint, len(return_data["results"])))
+            if "results" in return_data:
+                match_count = return_data.get("count", len(return_data["results"]))
+                if isinstance(return_data.get("meta"), dict):
+                    match_count = return_data["meta"].get("count", match_count)
+                if match_count != 1:
+                    raise AnsibleError("Expected one object from endpoint {0}, but obtained {1} from API".format(endpoint, match_count))
 
         # --- result shaping ---
         if self.get_option("return_ids"):
