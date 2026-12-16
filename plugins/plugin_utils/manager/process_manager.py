@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import secrets
+import stat
 import subprocess
 import sys
 import time
@@ -48,6 +49,38 @@ class ProcessManager:
     """
 
     @staticmethod
+    def ensure_secure_socket_dir(socket_dir: Path) -> Path:
+        """Create and validate a private manager socket directory."""
+        socket_dir = Path(socket_dir)
+        socket_dir.mkdir(exist_ok=True, parents=True, mode=0o700)
+        directory_stat = socket_dir.stat()
+        if directory_stat.st_uid != os.getuid():
+            raise PermissionError(f"Manager socket directory is not owned by uid {os.getuid()}: {socket_dir}")
+        if stat.S_IMODE(directory_stat.st_mode) != 0o700:
+            try:
+                os.chmod(socket_dir, 0o700)
+            except OSError as error:
+                raise PermissionError(f"Manager socket directory must be mode 0700: {socket_dir}") from error
+            directory_stat = socket_dir.stat()
+            if stat.S_IMODE(directory_stat.st_mode) != 0o700:
+                raise PermissionError(f"Manager socket directory must be mode 0700: {socket_dir}")
+        return socket_dir
+
+    @staticmethod
+    def write_private_metadata(meta_path: str, payload: dict) -> None:
+        """Write manager metadata with user-only permissions."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        fd = os.open(meta_path, flags, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w") as metadata:
+                json.dump(payload, metadata)
+            fd = None
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+    @staticmethod
     def generate_connection_info(
         identifier: str,
         socket_dir: Optional[Path] = None,
@@ -73,17 +106,9 @@ class ProcessManager:
 
             socket_dir = Path(tempfile.gettempdir()) / "ansible_platform"
 
-        # Create socket directory with user-only permissions (0700)
-        # This prevents other users from enumerating running jobs or accessing error logs
-        import os
-
-        socket_dir.mkdir(exist_ok=True)
-        try:
-            # Set permissions to 0700 (user read/write/execute only)
-            os.chmod(socket_dir, 0o700)
-            logger.debug("Set socket directory permissions to 0700: %s", socket_dir)
-        except OSError as e:
-            logger.warning("Failed to set socket directory permissions: %s", e)
+        # Refuse directories controlled by another local user.  This protects
+        # the manager socket and auth metadata from replacement/hijacking.
+        ProcessManager.ensure_secure_socket_dir(socket_dir)
 
         # Include user ID and identity hash in socket path to prevent collisions
         # User ID ensures different users on same jump host don't collide

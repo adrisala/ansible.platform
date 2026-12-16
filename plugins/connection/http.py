@@ -432,8 +432,10 @@ class Connection(ConnectionBase):
             socket_path_str = str(socket_path)
             _meta_path = socket_path_str + ".meta"
             try:
-                with open(_meta_path, "w") as _mf:
-                    json.dump({"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url}, _mf)
+                ProcessManager.write_private_metadata(
+                    _meta_path,
+                    {"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url},
+                )
                 logger.debug("Wrote manager meta file: %s", _meta_path)
             except Exception as _e:
                 logger.warning("Could not write manager meta file %s: %s", _meta_path, _e)

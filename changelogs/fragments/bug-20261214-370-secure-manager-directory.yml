@@ -1,0 +1,2 @@
+security_fixes:
+  - Refuse manager socket directories owned by another user and write manager metadata with mode 0600 to prevent authkey and RPC payload capture (BUG-20261214-370).

@@ -889,8 +889,10 @@ class BaseResourceActionPlugin(ActionBase):
         # single source of truth for the authkey and PID.
         meta_path = socket_path_str + ".meta"
         try:
-            with open(meta_path, "w") as _mf:
-                json.dump({"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url}, _mf)
+            ProcessManager.write_private_metadata(
+                meta_path,
+                {"pid": process.pid, "authkey_b64": authkey_b64, "gateway_url": gateway_config.base_url},
+            )
             self._display.vvvv(f"Wrote manager meta file: {meta_path}")
         except Exception as _e:
             self._display.vvvv(f"Could not write manager meta file {meta_path}: {_e}")
