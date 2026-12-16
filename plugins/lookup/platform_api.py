@@ -202,21 +202,45 @@ class LookupModule(LookupBase):
             # Fallback for non-JSON-serialisable edge cases
             return str(value)
 
-    def _build_gateway_config(self):
+    def _build_gateway_config(self, variables=None, direct_options=None):
         """Build a GatewayConfig from the lookup options (plain Python types only)."""
         from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
 
-        host = self._to_plain(self.get_option("host")) or "https://localhost/"
+        variables = variables or {}
+        direct_options = direct_options or {}
+
+        def option_or_variable(option, *variable_names):
+            value = self._to_plain(self.get_option(option))
+            direct_names = {option}
+            if option == "aap_max_retries":
+                direct_names.add("max_retries")
+            elif option == "aap_retry_backoff_factor":
+                direct_names.add("retry_backoff_factor")
+            if direct_names.intersection(direct_options):
+                return value
+            for name in variable_names:
+                if name in variables and variables[name] is not None:
+                    return self._to_plain(variables[name])
+            return value
+
+        host = option_or_variable("host", "aap_hostname", "gateway_hostname") or "https://localhost/"
+        username = option_or_variable("username", "aap_username", "gateway_username")
+        password = option_or_variable("password", "aap_password", "gateway_password")
+        oauth_token = option_or_variable("oauth_token", "aap_token", "gateway_token")
+        verify_ssl = option_or_variable("verify_ssl", "aap_validate_certs", "gateway_validate_certs")
+        request_timeout = option_or_variable("request_timeout", "aap_request_timeout", "gateway_request_timeout")
+        max_retries = option_or_variable("aap_max_retries", "aap_max_retries")
+        retry_backoff_factor = option_or_variable("aap_retry_backoff_factor", "aap_retry_backoff_factor")
         return GatewayConfig(
             base_url=str(host),
-            username=str(self._to_plain(self.get_option("username")) or ""),
-            password=str(self._to_plain(self.get_option("password")) or ""),
-            oauth_token=str(self._to_plain(self.get_option("oauth_token")) or ""),
-            verify_ssl=bool(self.get_option("verify_ssl")),
-            request_timeout=float(self.get_option("request_timeout") or 60),
+            username=str(username or ""),
+            password=str(password or ""),
+            oauth_token=str(oauth_token or ""),
+            verify_ssl=bool(verify_ssl),
+            request_timeout=float(request_timeout or 60),
             connection_mode="direct",
-            max_retries=self._to_plain(self.get_option("aap_max_retries")),
-            retry_backoff_factor=self._to_plain(self.get_option("aap_retry_backoff_factor")),
+            max_retries=max_retries,
+            retry_backoff_factor=retry_backoff_factor,
         )
 
     def run(self, terms, variables=None, **kwargs):
@@ -243,7 +267,7 @@ class LookupModule(LookupBase):
         try:
             from ansible_collections.ansible.platform.plugins.plugin_utils.manager.process_manager import spawn_ephemeral_client
 
-            gateway_config = self._build_gateway_config()
+            gateway_config = self._build_gateway_config(variables=variables, direct_options=kwargs)
             # spawn_ephemeral_client expects task_vars for facts; pass empty dict
             # since lookups don't set host facts.
             client, _facts = spawn_ephemeral_client({}, gateway_config)
