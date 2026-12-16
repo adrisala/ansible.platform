@@ -269,7 +269,7 @@ class DirectHTTPClient(BaseAPIClient):
         """Send a request, applying the configured policy to eligible methods."""
         policy = retry_config if retry_config is not None else self.retry_config
         send = self._request_with_auth_recovery
-        if policy is not None and policy.max_attempts > 1 and method.upper() not in SINGLE_ATTEMPT_METHODS:
+        if policy is not None and policy.max_attempts > 1 and not (method.upper() == "POST" and operation not in {"associate", "disassociate"}):
             network_errors = (AnsibleConnectionError, ConnectionError, TimeoutError, URLError)
             send = retry_on_failure(config=policy, retryable_exceptions=network_errors)(send)
         return send(method, url, operation=operation, resource=resource, **kwargs)

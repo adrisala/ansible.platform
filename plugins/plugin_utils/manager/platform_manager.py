@@ -190,7 +190,7 @@ class PlatformService(BaseAPIClient):
             PlatformError: Classified platform error
         """
 
-        if method.upper() in SINGLE_ATTEMPT_METHODS:
+        if method.upper() == "POST" and operation not in {"associate", "disassociate"}:
             retry_config = RetryConfig(max_attempts=1)
         elif retry_config is None:
             retry_config = self.retry_config
@@ -1136,7 +1136,7 @@ class PlatformService(BaseAPIClient):
             logger.debug("Calling %s %s", endpoint_op.method, url)
 
             try:
-                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() in SINGLE_ATTEMPT_METHODS else None
+                retry_config = RetryConfig(max_attempts=1) if endpoint_op.method.upper() == "POST" else None
                 response = self._make_request(
                     endpoint_op.method,
                     url,

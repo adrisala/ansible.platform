@@ -50,7 +50,7 @@ def client_and_transport(request, monkeypatch):
         (2, 503, "GET", 3),
         (2, 404, "GET", 1),
         (2, 503, "POST", 1),
-        (2, 503, "DELETE", 1),
+        (2, 503, "DELETE", 3),
     ],
 )
 def test_configured_request_attempts(client_and_transport, monkeypatch, retries, status, method, attempts):
@@ -77,9 +77,9 @@ def test_unconfigured_attempts_keep_transport_defaults(client_and_transport, mon
     assert transport.call_count == {"manager": 3, "direct": 1}[mode]
 
 
-@pytest.mark.parametrize("method", ["POST", "DELETE"])
+@pytest.mark.parametrize("method", ["POST"])
 def test_unconfigured_write_methods_single_attempt(client_and_transport, monkeypatch, method):
-    """POST and DELETE are always single-attempt regardless of retry configuration."""
+    """Create POSTs remain single-attempt regardless of retry configuration."""
     client, transport, _mode = client_and_transport(GatewayConfig(base_url=URL), 503)
     monkeypatch.setattr("time.sleep", lambda _: None)
 
@@ -109,7 +109,7 @@ def test_write_methods_override_explicit_retry_config(client_and_transport, monk
     with pytest.raises(APIError):
         client.direct_request(method, URL, retry_config=RetryConfig(max_attempts=3, initial_delay=0, jitter=False))
 
-    assert transport.call_count == 1
+    assert transport.call_count == (1 if method == "POST" else 3)
 
 
 def test_delay_respects_max_after_jitter(monkeypatch):
