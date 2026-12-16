@@ -105,8 +105,8 @@ class GatewayConfig:
         if not url.startswith(("https://", "http://")):
             url = f"https://{url}"
         parsed = urlparse(url)
-        if parsed.path not in ("", "/"):
-            raise ValueError("Gateway URL must not include an API or resource path")
+        if "/api/" in parsed.path:
+            raise ValueError("Gateway URL must not include an API path (e.g. /api/v2/); use the base URL only")
         return url
 
 
