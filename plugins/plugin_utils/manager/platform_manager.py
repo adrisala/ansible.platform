@@ -533,7 +533,7 @@ class PlatformService(BaseAPIClient):
         url = f"{self.base_url}{endpoint}"
 
         if query_params:
-            url = f"{url}?{urlencode(query_params)}"
+            url = f"{url}?{urlencode(query_params, doseq=True)}"
 
         return url
 

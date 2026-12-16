@@ -526,7 +526,7 @@ class DirectHTTPClient(BaseAPIClient):
         if query_params:
             from urllib.parse import urlencode
 
-            url = f"{url}?{urlencode(query_params)}"
+            url = f"{url}?{urlencode(query_params, doseq=True)}"
 
         return url
 
