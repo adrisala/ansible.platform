@@ -199,7 +199,7 @@ class Connection(ConnectionBase):
             logger.debug("Generated identifier: %s", identifier)
 
             # Generate connection info with shorter socket directory
-            socket_dir = Path("/tmp") / "ap"  # Very short path to avoid AF_UNIX limit
+            socket_dir = Path(tempfile.gettempdir()) / f"ap_{os.getuid()}"  # Per-user and short enough for AF_UNIX
             logger.debug("Socket directory: %s", socket_dir)
 
             try:
