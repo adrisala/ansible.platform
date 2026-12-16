@@ -6,6 +6,7 @@ This module is part of the platform SDK and is not Ansible-specific.
 
 import logging
 import os
+from urllib.parse import urlparse
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
@@ -102,8 +103,10 @@ class GatewayConfig:
             return url
 
         if not url.startswith(("https://", "http://")):
-            return f"https://{url}"
-
+            url = f"https://{url}"
+        parsed = urlparse(url)
+        if "/api/" in parsed.path:
+            raise ValueError("Gateway URL must not include an API path (e.g. /api/v2/); use the base URL only")
         return url
 
 
