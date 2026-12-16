@@ -630,17 +630,16 @@ class BaseResourceActionPlugin(ActionBase):
             raise AnsibleError("Could not load DOCUMENTATION for %s module" % self.MODULE_NAME)
 
         # Normalize Ansible tagged dates, datetimes, vault values, and other
-        # JSON-compatible tagged types before custom action code or transforms
-        # hand the values to plain ``json.dumps``.
+        # JSON-compatible tagged types so plain ``json.dumps`` can serialize them.
         from ansible.module_utils.common.json import AnsibleJSONEncoder
 
-        self._task.args = json.loads(json.dumps(self._task.args, cls=AnsibleJSONEncoder))
+        normalized_args = json.loads(json.dumps(self._task.args, cls=AnsibleJSONEncoder))
 
         # Ansible's required and conditional constraints check whether a key is
         # present, even when its value is None. Normal resource payloads omit
         # None, so treat it as absent during validation; composite imports opt
         # into restoring explicitly supplied nulls after validation below.
-        validation_args = {key: value for key, value in self._task.args.items() if value is not None}
+        validation_args = {key: value for key, value in normalized_args.items() if value is not None}
         validated_input = self._validate_data(validation_args, argspec, "input")
         validated_params = dict(validated_input.validated_parameters)
         # Ansible retains supplied aliases alongside their canonical names.
