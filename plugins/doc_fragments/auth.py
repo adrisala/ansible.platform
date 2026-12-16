@@ -40,6 +40,8 @@ options:
     - A string which is the token itself. (i.e. bqV5txm97wqJqtkxlMkhQz0pKhRMMX)
     - A dictionary structure as returned by the gateway_token module.
     - If value not set, will try environment variable C(GATEWAY_API_TOKEN), or E(AAP_TOKEN).
+    - When a token is supplied, token authentication takes precedence over username and password.
+      Remove the token option and unset the token environment variables to use Basic authentication.
     type: raw
     aliases: [ gateway_token ]
   aap_validate_certs:

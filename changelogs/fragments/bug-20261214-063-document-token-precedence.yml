@@ -1,0 +1,2 @@
+known_issues:
+  - Document that an explicitly supplied token takes precedence over username/password authentication and must be unset to use Basic authentication (BUG-20261214-063).
