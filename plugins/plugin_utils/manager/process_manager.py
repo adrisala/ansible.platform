@@ -12,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -453,8 +454,6 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
         Tuple of (client, None). Facts are never set for ephemeral (local) path.
     """
     import hashlib
-    import time
-
     from .rpc_client import ManagerRPCClient
 
     # Fallback to DirectHTTPClient when AF_UNIX sockets are not available
@@ -476,7 +475,7 @@ def spawn_ephemeral_client(task_vars, gateway_config, task_env=None):
     # SocketListener._unlink finalizer calls os.unlink(socket_path) — deleting
     # the *current* task's socket file and causing FileNotFoundError in
     # ManagerRPCClient._incref() even though connect() succeeded moments before.
-    task_suffix = format(int(time.monotonic() * 1000) % 65536, "04x")
+    task_suffix = uuid.uuid4().hex[:12]
     identifier = f"e{host_hash}{task_suffix}"
 
     socket_dir = Path("/tmp") / "ap"

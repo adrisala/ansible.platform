@@ -186,7 +186,7 @@ class Connection(ConnectionBase):
             # Use a very short identifier to avoid "AF_UNIX path too long" error
             # Unix domain socket paths are limited to ~104 characters on macOS
             import hashlib
-            import time
+            import uuid
 
             host_hash = hashlib.sha256(inventory_hostname.encode()).hexdigest()[:4]
             # Include a per-invocation suffix so loop iterations on the same host
@@ -194,7 +194,7 @@ class Connection(ConnectionBase):
             # new manager at the same path as iteration N, but the action plugin
             # still holds a proxy referencing the old (now dead) manager's object
             # ident, causing a KeyError in multiprocessing.managers.serve_client.
-            task_suffix = format(int(time.monotonic() * 1000) % 65536, "04x")
+            task_suffix = uuid.uuid4().hex[:12]
             identifier = f"e{host_hash}{task_suffix}"  # "e" + host + per-task suffix
             logger.debug("Generated identifier: %s", identifier)
 
