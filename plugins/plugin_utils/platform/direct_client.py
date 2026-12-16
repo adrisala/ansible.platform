@@ -14,8 +14,8 @@ import threading
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin, urlparse
 
-from ansible.module_utils.six.moves.http_cookiejar import CookieJar
-from ansible.module_utils.six.moves.urllib.error import HTTPError, URLError
+from http.cookiejar import CookieJar
+from urllib.error import HTTPError, URLError
 
 # Use Ansible's HTTP client instead of requests library for better worker process compatibility
 from ansible.module_utils.urls import ConnectionError as AnsibleConnectionError

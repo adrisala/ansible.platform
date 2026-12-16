@@ -7,18 +7,16 @@ import base64
 # import os
 import time
 
-# from ansible.module_utils._text import to_bytes, to_native, to_text
 # import os.path
 # from socket import gethostbyname
 from json import dumps, loads
 
 from ansible.module_utils.basic import AnsibleModule, env_fallback
-from ansible.module_utils.six.moves.http_cookiejar import CookieJar
+from http.cookiejar import CookieJar
 
 # For Later
-# from ansible.module_utils.six import PY3
-from ansible.module_utils.six.moves.urllib.error import HTTPError
-from ansible.module_utils.six.moves.urllib.parse import quote, urlencode, urlparse
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode, urlparse
 from ansible.module_utils.urls import ConnectionError, Request, SSLValidationError  # fetch_file,
 
 # import email.mime.multipart
