@@ -81,12 +81,12 @@ class TestValidateCertsAliases(unittest.TestCase):
         )
         self.assertFalse(cfg.verify_ssl)
 
-    def test_host_vars_alias_used_when_not_in_task_args(self):
+    def test_generic_host_var_is_not_used_when_not_in_task_args(self):
         cfg = extract_gateway_config(
             task_args=dict(_BASE),
             host_vars={"validate_certs": False},
         )
-        self.assertFalse(cfg.verify_ssl)
+        self.assertTrue(cfg.verify_ssl)
 
     def test_aap_validate_certs_takes_priority_over_gateway_validate_certs(self):
         """aap_validate_certs is the primary name; it wins over gateway_validate_certs."""
@@ -249,7 +249,7 @@ class TestCaBundleAliases(unittest.TestCase):
     [
         ({"max_retries": 0}, {"aap_max_retries": 4}, {"AAP_MAX_RETRIES": "6"}, (0, None)),
         ({"aap_retry_backoff_factor": 3, "retry_backoff_factor": 4}, {}, {"AAP_RETRY_BACKOFF_FACTOR": "5"}, (None, 3)),
-        ({}, {"retry_backoff_factor": 4}, {"AAP_MAX_RETRIES": "6", "AAP_RETRY_BACKOFF_FACTOR": "5"}, (6, 4)),
+        ({}, {"retry_backoff_factor": 4}, {"AAP_MAX_RETRIES": "6", "AAP_RETRY_BACKOFF_FACTOR": "5"}, (6, 5)),
         ({}, {}, {"AAP_RETRY_BACKOFF_FACTOR": "5"}, (None, 5)),
         ({}, {}, {}, (None, None)),
     ],

@@ -174,11 +174,12 @@ def _resolve_validate_certs(
     Raises:
         ValueError: If the environment value is used and is not a valid boolean.
     """
-    keys = ("aap_validate_certs", "gateway_validate_certs", "validate_certs")
-    for scope in (task_args, host_vars):
-        for key in keys:
-            if key in scope:
-                return scope[key]
+    for key in ("aap_validate_certs", "gateway_validate_certs", "validate_certs"):
+        if key in task_args:
+            return task_args[key]
+    for key in ("aap_validate_certs", "gateway_validate_certs"):
+        if key in host_vars:
+            return host_vars[key]
     env_value = _env_first(env, "validate_certs")
     if env_value is not None:
         return _env_boolean(env_value)
@@ -243,11 +244,13 @@ def _parse_retry_setting(name: str, value: Any, minimum: int) -> Optional[int]:
 def _resolve_retry_setting(name: str, task_args: Mapping[str, Any], host_vars: Mapping[str, Any], environment: Mapping[str, Any]) -> Any:
     """Return the first supplied value in task, inventory, or environment scope."""
     canonical_name = f"aap_{name}"
-    for scope in (task_args, host_vars):
-        for key in (canonical_name, name):
-            value = scope.get(key)
-            if value is not None:
-                return value
+    for key in (canonical_name, name):
+        value = task_args.get(key)
+        if value is not None:
+            return value
+    value = host_vars.get(canonical_name)
+    if value is not None:
+        return value
     return environment.get(canonical_name.upper())
 
 
@@ -303,7 +306,7 @@ def extract_gateway_config(
         or task_args.get("gateway_url")
         or host_vars.get("aap_hostname")
         or host_vars.get("gateway_hostname")
-        or host_vars.get("gateway_url")
+        or host_vars.get("ansible_host")
         or _env_first(environment, "hostname")
     )
     logger.debug("Gateway URL extracted: %s", gateway_url)
@@ -373,7 +376,6 @@ def extract_gateway_config(
         or task_args.get("request_timeout")
         or host_vars.get("aap_request_timeout")
         or host_vars.get("gateway_request_timeout")
-        or host_vars.get("request_timeout")
         or (float(_request_timeout_env) if _request_timeout_env is not None else None)
         or 10.0
     )

@@ -224,13 +224,13 @@ class TestValidateCertsFromEnv(unittest.TestCase):
         )
         self.assertFalse(cfg.verify_ssl)
 
-    def test_host_vars_false_still_wins_over_env_true(self):
+    def test_generic_host_var_does_not_override_env_true(self):
         cfg = extract_gateway_config(
             task_args={"gateway_hostname": "https://gw.example"},
             host_vars={"validate_certs": False},
             environment={"GATEWAY_VERIFY_SSL": "true"},
         )
-        self.assertFalse(cfg.verify_ssl)
+        self.assertTrue(cfg.verify_ssl)
 
     def test_default_is_true_when_unset(self):
         cfg = extract_gateway_config(task_args={"gateway_hostname": "https://gw.example"}, host_vars={}, environment={})
