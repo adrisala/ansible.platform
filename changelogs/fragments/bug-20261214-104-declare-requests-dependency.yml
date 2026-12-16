@@ -1,0 +1,2 @@
+bugfixes:
+  - Declare the ``requests`` runtime dependency required by the persistent Platform manager (BUG-20261214-104).
