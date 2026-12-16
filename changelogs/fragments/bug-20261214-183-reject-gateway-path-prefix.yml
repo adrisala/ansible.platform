@@ -1,0 +1,2 @@
+bugfixes:
+  - Reject Gateway hostnames containing API or resource path prefixes instead of treating 404 responses as missing resources (BUG-20261214-183).
