@@ -1,0 +1,2 @@
+bugfixes:
+  - Retry idempotent association POSTs and DELETE requests on transient transport failures while retaining single-attempt semantics for create POSTs (BUG-20261214-357).
