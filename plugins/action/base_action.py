@@ -28,11 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, NamedTuple, Optional, Tuple, Union
 
 import yaml
-try:
-    from ansible.errors import AnsibleError
-except ModuleNotFoundError:  # pragma: no cover - ansible-test modules context
-    class AnsibleError(Exception):
-        """Fallback used when action plugins are imported in module tests."""
+from ansible.errors import AnsibleError
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
 from ansible.module_utils.common.validation import check_type_dict, check_type_list
 from ansible.plugins.action import ActionBase
