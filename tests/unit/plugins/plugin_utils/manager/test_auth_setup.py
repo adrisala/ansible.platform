@@ -4,9 +4,13 @@
 """Regression tests for authentication setup errors."""
 
 import base64
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
 from ansible_collections.ansible.platform.plugins.plugin_utils.platform.direct_client import DirectHTTPClient
+from ansible_collections.ansible.platform.plugins.plugin_utils.platform.exceptions import AuthenticationError
 
 
 def test_basic_auth_header_supports_utf8_password():
@@ -22,3 +26,18 @@ def test_basic_auth_header_supports_utf8_password():
 
     expected = base64.b64encode("admin:päss".encode("utf-8")).decode("ascii")
     assert client.session.headers["Authorization"] == f"Basic {expected}"
+
+
+def test_auth_failure_raises_authentication_error():
+    """PlatformService.__init__ must raise AuthenticationError, not silently continue."""
+    from ansible_collections.ansible.platform.plugins.plugin_utils.manager.platform_manager import PlatformService
+
+    config = GatewayConfig(
+        base_url="https://gateway.example",
+        username="admin",
+        password="wrong",
+    )
+
+    with patch.object(PlatformService, "_authenticate", side_effect=RuntimeError("bad creds")):
+        with pytest.raises(AuthenticationError, match="Authentication setup failed"):
+            PlatformService(config)
