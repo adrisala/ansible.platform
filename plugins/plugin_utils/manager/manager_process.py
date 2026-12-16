@@ -87,9 +87,9 @@ def main():
     socket_dir = sys.argv[2]
     inventory_hostname = sys.argv[3]
     gateway_url = sys.argv[4]
-    gateway_username = sys.argv[5] or None
-    gateway_password = sys.argv[6] or None
-    gateway_token = sys.argv[7] or None
+    gateway_username = os.environ.get("ANSIBLE_PLATFORM_GATEWAY_USERNAME") or None
+    gateway_password = os.environ.get("ANSIBLE_PLATFORM_GATEWAY_PASSWORD") or None
+    gateway_token = os.environ.get("ANSIBLE_PLATFORM_GATEWAY_TOKEN") or None
     gateway_validate_certs = sys.argv[8].lower() == "true"
     gateway_request_timeout = float(sys.argv[9])
     pm_idle_timeout_arg = float(sys.argv[10]) if len(sys.argv) > 10 else 3600.0
