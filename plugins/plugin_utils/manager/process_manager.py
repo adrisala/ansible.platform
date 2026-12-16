@@ -107,7 +107,15 @@ class ProcessManager:
         return ProcessConnectionInfo(socket_path=socket_path, authkey=authkey, authkey_b64=authkey_b64)
 
     @staticmethod
-    def manager_identity_hash(gateway_config: "GatewayConfig", task_env: Optional[dict] = None) -> str:
+    def pid_namespace_identity() -> str:
+        """Return an identifier that differs between Linux PID namespaces."""
+        try:
+            return str(os.stat("/proc/self/ns/pid").st_ino)
+        except OSError:
+            return "unknown"
+
+    @staticmethod
+    def manager_identity_hash(gateway_config: "GatewayConfig", task_env: Optional[dict] = None, namespace_id: Optional[str] = None) -> str:
         """Return the short hash that identifies a persistent manager instance.
 
         Credentials, TLS trust and retries are configured at spawn time and
@@ -121,6 +129,7 @@ class ProcessManager:
         env = ProcessManager.merge_manager_environment(gateway_config, task_env=task_env)
         effective_ca_bundle = env.get("REQUESTS_CA_BUNDLE") or ""
         identity = (
+            f"{namespace_id or ProcessManager.pid_namespace_identity()}:"
             f"{gateway_config.username or ''}:"
             f"{gateway_config.password or ''}:"
             f"{gateway_config.oauth_token or ''}:"

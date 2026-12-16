@@ -1,0 +1,2 @@
+bugfixes:
+  - Include the PID namespace in persistent-manager socket identities so containers sharing ``/tmp`` cannot collide on live manager sockets (BUG-20261214-290).
