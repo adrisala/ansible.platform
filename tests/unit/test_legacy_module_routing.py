@@ -12,3 +12,9 @@ def test_legacy_module_routes_are_declared():
     assert routes["credential"]["redirect"] == "ansible.platform.controller_credential"
     assert routes["activation"]["redirect"] == "ansible.platform.rulebook_activation"
     assert routes["project_info"]["redirect"] == "ansible.platform.eda_project"
+
+
+def test_gateway_api_lookup_redirect_preserved():
+    runtime = yaml.safe_load((Path(__file__).parents[2] / "meta" / "runtime.yml").read_text())
+    lookup = runtime["plugin_routing"]["lookup"]
+    assert lookup["gateway_api"]["redirect"] == "ansible.platform.platform_api"

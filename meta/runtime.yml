@@ -1,6 +1,12 @@
 ---
 requires_ansible: ">=2.16.0"
 plugin_routing:
+  lookup:
+    gateway_api:
+      redirect: ansible.platform.platform_api
+      deprecation:
+        removal_version: "2027.0.0"
+        warning_text: Use ansible.platform.platform_api instead.
   module:
     credential:
       redirect: ansible.platform.controller_credential
@@ -34,11 +40,6 @@ plugin_routing:
       redirect: ansible.platform.eda_project
     rulebook_activation_info:
       redirect: ansible.platform.rulebook_activation
-    gateway_api:
-      redirect: ansible.platform.platform_api
-      deprecation:
-        removal_version: "2027.0.0"
-        warning_text: Use ansible.platform.platform_api instead.
 action_groups:
   aap:
     - metadata:
