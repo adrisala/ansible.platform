@@ -18,6 +18,7 @@ class AnsibleEventStream:
     headers: Optional[str] = None
     forward_events: Optional[bool] = None
     uuid: Optional[str] = None
+    url: Optional[str] = None
     state: str = "present"
 
     # Read-only fields (populated from API responses)

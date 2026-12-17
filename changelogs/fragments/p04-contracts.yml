@@ -1,0 +1,15 @@
+bugfixes:
+  - >-
+    Standardize common action-plugin contracts: validation now reports unsupported
+    parameters clearly, check-mode mutations retain a top-level ID, copied resources
+    expose ``copied``, and single role assignments retain the ``assignments`` list.
+  - >-
+    Preserve documented read-only values such as feature-flag metadata, event-stream
+    URLs, and Gateway ``ansible_id`` values in resource results.
+  - >-
+    Use validated/coerced task arguments in custom association and secret-handling
+    paths instead of iterating raw scalar values or interpreting string booleans.
+breaking_changes:
+  - >-
+    Document the existing Controller job result contract: ``finished`` is a boolean
+    and ``finished_at`` carries the timestamp for job, launch, and ad-hoc wait results.

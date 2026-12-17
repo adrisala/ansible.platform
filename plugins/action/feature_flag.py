@@ -13,3 +13,13 @@ class ActionModule(BaseResourceActionPlugin):
     MODULE_NAME = "feature_flag"
     MODEL_CLASS = AnsibleFeatureFlag
     _UNSUPPORTED_OPERATIONS = frozenset({"create", "delete"})
+    _PRESERVE_OUTPUT_FIELDS = frozenset({
+        "ui_name", "condition", "required", "support_level", "visibility",
+        "toggle_type", "description", "support_url", "labels", "state",
+    })
+
+    def _format_resource_output(self, manager_result, argspec):
+        output, extra = super()._format_resource_output(manager_result, argspec)
+        if "state" in manager_result:
+            output["state"] = manager_result["state"]
+        return output, extra

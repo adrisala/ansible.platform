@@ -26,6 +26,7 @@ class APIEventStream_v1(BaseTransformMixin):
     test_mode: Optional[bool] = None
     additional_data_headers: Optional[str] = None
     uuid: Optional[str] = None
+    url: Optional[str] = None
 
     # Read-only fields from API
     id: Optional[int] = None
@@ -320,5 +321,6 @@ class EventStreamTransformMixin_v1(BaseTransformMixin):
             headers=api_data.get("additional_data_headers"),
             forward_events=forward_events,
             uuid=api_data.get("uuid"),
+            url=api_data.get("url"),
             id=api_data.get("id"),
         )

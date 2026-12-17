@@ -200,6 +200,9 @@ class UserTransformMixin_v1(BaseTransformMixin):
         logger.debug("API data keys: %s", list(api_data.keys()))
 
         ansible_data = {}
+        resource = (api_data.get("summary_fields") or {}).get("resource") or api_data.get("resource") or {}
+        if isinstance(resource, dict) and resource.get("ansible_id"):
+            ansible_data["ansible_id"] = resource["ansible_id"]
 
         # Reverse mapping
         for ansible_field, mapping in cls._field_mapping.items():
