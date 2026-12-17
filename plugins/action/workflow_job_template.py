@@ -409,9 +409,9 @@ class ActionModule(BaseResourceActionPlugin):
         if not wjt_id:
             return result
 
+        changed = False
         try:
             manager = self._client
-            changed = False
             org_id = result.get("organization") or (result.get(self.MODULE_NAME) or {}).get("organization")
             for field, (lookup_endpoint, lookup_field) in _ASSOC_MAP.items():
                 desired = association_data.get(field)
@@ -440,6 +440,7 @@ class ActionModule(BaseResourceActionPlugin):
             if survey_spec is not None and manager.manage_sub_resource(BASE_PATH, wjt_id, "survey_spec", survey_spec, check_mode=check_mode):
                 changed = True
         except Exception as exc:
+            result["changed"] = result.get("changed", False) or changed
             result["failed"] = True
             result["msg"] = "Failed to reconcile associations/survey_spec: %s" % exc
             return result
@@ -456,6 +457,7 @@ class ActionModule(BaseResourceActionPlugin):
                 if self._manage_workflow_node_associations(manager, wjt_id, workflow_nodes, check_mode):
                     changed = True
         except Exception as exc:
+            result["changed"] = result.get("changed", False) or changed
             result["failed"] = True
             result["msg"] = "Failed to reconcile workflow nodes: %s" % exc
             return result

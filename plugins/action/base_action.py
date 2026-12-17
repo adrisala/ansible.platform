@@ -1616,6 +1616,8 @@ class BaseResourceActionPlugin(ActionBase):
                 ansible_data["_platform_enforced"] = True
 
             if self._task.check_mode and operation in ("create", "update", "delete"):
+                if operation in ("create", "update") and getattr(manager, "is_platform_client", False) is True:
+                    manager.execute(operation="resolve", module_name=self.MODULE_NAME, ansible_data=ansible_data)
                 if operation == "delete":
                     resource_id = getattr(resource, "id", None)
                     resource_output = {"state": "absent"}

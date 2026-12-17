@@ -444,7 +444,7 @@ class ActionModule(BaseResourceActionPlugin):
                 continue
             inv_name = inv.get("name", "unknown")
 
-            for index, host in enumerate(inv.get("hosts", [])):
+            for index, host in enumerate(inv.get("hosts") or []):
                 if not isinstance(host, dict):
                     host_results["failed"] += 1
                     failed_resources.append({"type": "hosts", "name": "[%d]" % index, "error": "Expected a resource dictionary."})
@@ -464,7 +464,7 @@ class ActionModule(BaseResourceActionPlugin):
                     failed_resources.append({"type": "hosts", "name": host_name, "error": str(exc)})
 
             group_records = []
-            for index, group in enumerate(inv.get("groups", [])):
+            for index, group in enumerate(inv.get("groups") or []):
                 if not isinstance(group, dict):
                     group_results["failed"] += 1
                     failed_resources.append({"type": "groups", "name": "[%d]" % index, "error": "Expected a resource dictionary."})
