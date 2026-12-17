@@ -41,6 +41,8 @@ class BaseAPIClient(ABC):
     - Optimizations (caching, lookup helpers)
     """
 
+    is_platform_client = True
+
     # Keep batched GET URLs below common reverse-proxy request-line limits.
     MAX_BATCH_LOOKUP_URL_BYTES = 6000
 
@@ -143,11 +145,14 @@ class BaseAPIClient(ABC):
                 cache.pop(key, None)
 
         # Organization helpers use aliases in addition to normal lookup keys.
+        # An organization mutation can invalidate cached names in any service
+        # namespace (Gateway, Controller, EDA, or Hub).
         if endpoint == "organizations":
-            prefix = "org_name:%s:" % service
-            for key in tuple(cache):
-                if key.startswith(prefix):
-                    cache.pop(key, None)
+            for service_name in ("gateway", "controller", "eda", "hub"):
+                prefix = "org_name:%s:" % service_name
+                for key in tuple(cache):
+                    if key.startswith(prefix):
+                        cache.pop(key, None)
 
     def _normalize_resource_lookup(
         self,
@@ -257,6 +262,25 @@ class BaseAPIClient(ABC):
         except (TypeError, ValueError):
             return value
 
+    @staticmethod
+    def _encrypted_values_match(desired: Any, current: Any) -> bool:
+        """Treat Controller's write-only ``$encrypted$`` sentinel as equal."""
+        if current == "$encrypted$":
+            return True
+        if isinstance(desired, dict):
+            if not desired:
+                return current == {}
+            return isinstance(current, dict) and all(
+                key in current and BaseAPIClient._encrypted_values_match(value, current[key]) for key, value in desired.items()
+            )
+        if isinstance(desired, list):
+            if not desired:
+                return current == []
+            return isinstance(current, list) and len(desired) == len(current) and all(
+                BaseAPIClient._encrypted_values_match(expected, actual) for expected, actual in zip(desired, current)
+            )
+        return desired == current
+
     def _prepare_resource_lookup(self, service: str) -> None:
         """Allow clients to prepare transport headers before a batch lookup."""
 
@@ -277,16 +301,24 @@ class BaseAPIClient(ABC):
         non-unique lookups: a cached ID cannot guarantee a later unique lookup
         still has exactly one match.
         """
-        if not lookup_value:
+        if lookup_value is None:
             return None
+        if not str(lookup_value).strip():
+            raise ValueError("Resource lookup values must not be empty")
         if numeric_is_id and str(lookup_value).isdigit():
             return int(lookup_value)
 
-        # A detail lookup has no way to apply caller-supplied filters. The
-        # composite Controller credential key is an exception when organization
-        # is the sole filter: resolve the key directly, then verify its owner.
+        # A detail lookup has no way to apply caller-supplied filters. Prefer
+        # an exact list match first so literal names containing ``++`` are not
+        # interpreted as Controller named keys.
         named_key = str(lookup_value)
         filters = dict(extra_query_params or {})
+        if lookup_field == "name" and "++" in named_key and any(part in named_key for part in ("/", "\\", "/.", "../", "./")):
+            raise ValueError("Invalid resource name %r: path separators and dot segments are not allowed" % named_key)
+
+        # Controller named keys remain supported as a fallback for references
+        # that do not exist as literal names. Unsafe path-like values were
+        # rejected above before URL construction.
         scoped_composite_credential = (
             service == "controller" and endpoint == "credentials" and lookup_field == "name" and named_key.count("++") > 1 and set(filters) == {"organization"}
         )
@@ -312,7 +344,50 @@ class BaseAPIClient(ABC):
                                 "Credential named key %r resolved to organization %r, not requested organization %r"
                                 % (named_key, actual_organization, expected_organization)
                             )
+                    # A literal resource name may itself contain ``++``. If
+                    # the named URL resolved a different object, retry the
+                    # exact list lookup before accepting that ID. Keep the
+                    # historical fast path when the detail response omits a
+                    # name (some test doubles and older APIs do).
+                    resource_name = named_key.split("++", 1)[0]
+                    if named_result.get("name") not in (None, named_key, resource_name):
+                        return named_resource_id
+                    if named_result.get("name") == resource_name and named_key != resource_name:
+                        exact_path = f"/api/{service}/v{service_version}/{endpoint.strip('/')}"
+                        exact_query = {lookup_field: named_key}
+                        if filters:
+                            exact_query.update(filters)
+                        exact_response = self.search_api(
+                            exact_path, query_params=exact_query, return_all=True, max_objects=100000, service=service
+                        )
+                        exact_matches = [
+                            item for item in exact_response.get("results", []) if str(item.get(lookup_field)) == named_key
+                        ]
+                        if len(exact_matches) == 1:
+                            return exact_matches[0].get("id")
+                        if len(exact_matches) > 1:
+                            raise ValueError(
+                                "Resource '%s' with %s=%s matched multiple resources; provide additional filters"
+                                % (endpoint, lookup_field, named_key)
+                            )
                     return named_resource_id
+
+        if lookup_field == "name" and "++" in named_key:
+            literal_path = f"/api/{service}/v{self.get_api_version(service)}/{endpoint.strip('/')}"
+            literal_query = {lookup_field: named_key}
+            if filters:
+                literal_query.update(filters)
+            literal_response = self.search_api(
+                literal_path, query_params=literal_query, return_all=True, max_objects=100000, service=service
+            )
+            literal_matches = [item for item in literal_response.get("results", []) if str(item.get(lookup_field)) == named_key]
+            if len(literal_matches) == 1:
+                return literal_matches[0].get("id")
+            if len(literal_matches) > 1:
+                raise ValueError(
+                    "Resource '%s' with %s=%s matched multiple resources; provide additional filters"
+                    % (endpoint, lookup_field, named_key)
+                )
 
         lookup_value, extra_query_params = self._normalize_resource_lookup(endpoint, lookup_field, lookup_value, service, extra_query_params)
         cache_key = self._resource_lookup_cache_key(service, endpoint, lookup_field, str(lookup_value), extra_query_params)
@@ -327,6 +402,8 @@ class BaseAPIClient(ABC):
             query.update(extra_query_params)
         response_data = self.search_api(api_path, query_params=query, service=service)
         results = response_data.get("results", [])
+        if lookup_field == "name" and any(lookup_field in item for item in results):
+            results = [item for item in results if str(item.get(lookup_field)) == str(lookup_value)]
         if not results:
             raise ResourceNotFoundError(
                 "Resource '%s' with %s=%s not found" % (endpoint, lookup_field, lookup_value),
@@ -335,7 +412,7 @@ class BaseAPIClient(ABC):
                 lookup_value=lookup_value,
                 service=service,
             )
-        if require_unique and (len(results) > 1 or response_data.get("count", len(results)) > 1 or response_data.get("next")):
+        if require_unique and len(results) > 1:
             raise ValueError("Resource '%s' with %s=%s matched multiple resources; provide additional filters" % (endpoint, lookup_field, lookup_value))
 
         resource_id = results[0].get("id")

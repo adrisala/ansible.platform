@@ -1,0 +1,9 @@
+bugfixes:
+  - >-
+    Harden natural-key and foreign-key resolution across Controller, EDA, and Gateway resources:
+    exact-name matching now precedes ambiguity checks, ambiguous or unresolved references fail clearly,
+    empty/path-like scopes are rejected, organization and inventory scope is carried through imports and
+    associations, and check mode validates foreign keys before predicting a change.
+  - >-
+    Preserve Controller/EDA organization ID namespaces, numeric usernames, literal ``++`` names,
+    unreadable foreign-key names from summary fields, and organization-scoped copy operations.

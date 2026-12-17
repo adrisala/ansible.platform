@@ -443,6 +443,33 @@ class ActionModule(BaseResourceActionPlugin):
             if not isinstance(inv, dict):
                 continue
             inv_name = inv.get("name", "unknown")
+            inv_org = inv.get("organization")
+            inv_scope = None
+            if inv_org is not None:
+                inv_org_id = (
+                    int(inv_org)
+                    if str(inv_org).strip().isdigit()
+                    else manager.lookup_resource_id("organizations", "name", inv_org, service="controller", numeric_is_id=False)
+                )
+                inv_scope = {"organization": inv_org_id}
+
+            # Resolve the inventory once and pass its ID to every nested child.
+            # Names are not instance-wide unique, and using the bare name here
+            # made inline imports fail or attach children to another inventory.
+            try:
+                inventory_id = manager.lookup_resource_id(
+                    "inventories",
+                    "name",
+                    inv_name,
+                    service="controller",
+                    extra_query_params=inv_scope,
+                    numeric_is_id=False,
+                )
+            except Exception:
+                if check_mode:
+                    inventory_id = inv_name
+                else:
+                    raise
 
             for index, host in enumerate(inv.get("hosts", [])):
                 if not isinstance(host, dict):
@@ -450,7 +477,7 @@ class ActionModule(BaseResourceActionPlugin):
                     failed_resources.append({"type": "hosts", "name": "[%d]" % index, "error": "Expected a resource dictionary."})
                     continue
                 host_data = {k: v for k, v in host.items() if k not in STRIP_FIELDS and k not in IMPORT_CONTROL_FIELDS and v is not None}
-                host_data["inventory"] = inv_name
+                host_data["inventory"] = inventory_id
                 host_name = host_data.get("name") or host_data.get("hostname") or "unknown"
 
                 try:
@@ -474,7 +501,7 @@ class ActionModule(BaseResourceActionPlugin):
                     for k, v in group.items()
                     if k not in STRIP_FIELDS and k not in INLINE_CHILDREN_FIELDS and k not in IMPORT_CONTROL_FIELDS and v is not None
                 }
-                group_data["inventory"] = inv_name
+                group_data["inventory"] = inventory_id
                 group_name = group_data.get("name", "unknown")
 
                 try:
@@ -498,11 +525,25 @@ class ActionModule(BaseResourceActionPlugin):
                         else:
                             if group.get("hosts") is not None:
                                 association_changed |= manager.manage_associations(
-                                    "groups", group_id, "hosts", group["hosts"], "hosts", "name", service="controller"
+                                    "groups",
+                                    group_id,
+                                    "hosts",
+                                    group["hosts"],
+                                    "hosts",
+                                    "name",
+                                    service="controller",
+                                    extra_query_params={"inventory": inventory_id},
                                 )
                             if group.get("children") is not None:
                                 association_changed |= manager.manage_associations(
-                                    "groups", group_id, "children", group["children"], "groups", "name", service="controller"
+                                    "groups",
+                                    group_id,
+                                    "children",
+                                    group["children"],
+                                    "groups",
+                                    "name",
+                                    service="controller",
+                                    extra_query_params={"inventory": inventory_id},
                                 )
                     except Exception as exc:
                         group_results["failed"] += 1

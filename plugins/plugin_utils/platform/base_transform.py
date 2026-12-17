@@ -9,6 +9,7 @@ from abc import ABC
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Type, TypeVar, Union
 
+from .exceptions import ResourceNotFoundError
 from .types import TransformContext
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,10 @@ class BaseTransformMixin(ABC):
     # Subclasses must define these class variables
     _field_mapping: Optional[Dict] = None
     _transform_registry: Optional[Dict] = None
-    require_unique_lookup = False
+    # Resource names are natural keys. Never silently select an arbitrary
+    # first result when the API returns a partial or ambiguous match.
+    require_unique_lookup = True
+    numeric_lookup_is_id = True
 
     @classmethod
     def to_operation_payload(
@@ -83,18 +87,36 @@ class BaseTransformMixin(ABC):
         silently selecting an arbitrary resource.
         """
         results = list_result.get("results", [])
+        if lookup_field == "name" and any(lookup_field in item for item in results):
+            # Several platform endpoints implement ``?name=`` as a contains
+            # filter. Natural-key resolution must be exact before uniqueness
+            # is evaluated, otherwise a harmless suffix creates a false
+            # ambiguity (or, worse, changes the first partial match).
+            results = [item for item in results if str(item.get(lookup_field)) == str(lookup_value)]
+
         if not results:
-            raise ValueError(f"Resource with {lookup_field}={lookup_value} not found")
-        if not cls.require_unique_lookup:
-            return results[0]
+            raise ResourceNotFoundError(
+                f"Resource with {lookup_field}={lookup_value} not found",
+                endpoint=getattr(cls, "_lookup_endpoint", None),
+                lookup_field=lookup_field,
+                lookup_value=lookup_value,
+                primary_resource=True,
+            )
 
-        if len(results) > 1 or list_result.get("count", len(results)) > 1 or list_result.get("next"):
+        # The server count/next values describe the unfiltered substring
+        # result, so use the exact candidate set above for uniqueness.
+        if cls.require_unique_lookup and len(results) > 1:
             raise ValueError(f"Resource with {lookup_field}={lookup_value} matched multiple resources")
+        return results[0]
 
-        matches = [item for item in results if str(item.get(lookup_field)) == str(lookup_value)]
-        if not matches:
-            raise ValueError(f"Resource with {lookup_field}={lookup_value} not found")
-        return matches[0]
+    @classmethod
+    def resolve(cls, ansible_instance: Any, context: TransformContext) -> dict:
+        """Resolve all foreign keys without performing a write.
+
+        Action plugins use this operation in check mode so invalid or
+        ambiguous references fail before reporting a hypothetical change.
+        """
+        return asdict(cls.from_ansible_data(ansible_instance, context))
 
     def to_ansible(self, context: Optional[Union[TransformContext, Dict[str, Any]]] = None) -> Any:
         """

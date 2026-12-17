@@ -30,20 +30,8 @@ class ActionModule(BaseResourceActionPlugin):
     _NO_LOG_FIELDS = frozenset({"password"})
 
     def _resolve_lookup(self, resource: Any, resource_data: dict, validated_params: dict) -> None:
-        """Treat a numeric username string as an ID-based lookup.
-
-        When ``username`` is a digit string (e.g. ``username: "{{ user.id }}"``),
-        set ``resource.id`` so the manager can find the user by primary key
-        and restore the real username from the API response afterwards.
-
-        Args:
-            resource: The AnsibleUser instance just built.
-            resource_data: The filtered dict used to build *resource*.
-            validated_params: Full validated input parameters.
-        """
-        if str(getattr(resource, "username", "")).isdigit():
-            resource.id = int(resource.username)
-            resource_data["id"] = resource.id
+        """Keep numeric usernames as usernames rather than primary keys."""
+        return None
 
     def _build_ansible_data(self, resource: Any, validated_params: dict, operation: str) -> dict:
         """Build ansible_data from explicitly-provided task parameters only.

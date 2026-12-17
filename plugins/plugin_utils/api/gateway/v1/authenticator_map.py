@@ -55,29 +55,16 @@ class AuthenticatorMapTransformMixin_v1(BaseTransformMixin):
         auth = getattr(ansible_instance, "authenticator", None)
         if auth is not None:
             manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
-            if manager:
-                try:
-                    api_data["authenticator"] = manager.lookup_resource_id("authenticators", "name", str(auth))
-                except Exception as e:
-                    logger.debug("Lookup authenticator for authenticator_map: %s", e)
-            if "authenticator" not in api_data:
-                if str(auth).strip().isdigit():
-                    api_data["authenticator"] = int(auth)
-                else:
-                    # Authenticator name given but not resolvable to an ID.
-                    # Use sentinel 0 so find queries return nothing (no resource
-                    # can belong to a non-existent authenticator), and create/
-                    # update will fail with a clear FK validation error from the API.
-                    api_data["authenticator"] = 0
+            if manager and not str(auth).strip().isdigit():
+                api_data["authenticator"] = manager.lookup_resource_id("authenticators", "name", str(auth), require_unique=True)
+            else:
+                api_data["authenticator"] = int(auth)
         new_auth = getattr(ansible_instance, "new_authenticator", None)
         if new_auth is not None and op == "update":
             manager = context.manager if isinstance(context, TransformContext) else context.get("manager")
-            if manager:
-                try:
-                    api_data["authenticator"] = manager.lookup_resource_id("authenticators", "name", str(new_auth))
-                except Exception as e:
-                    logger.debug("Lookup new_authenticator for authenticator_map: %s", e)
-            if "authenticator" not in api_data and str(new_auth).isdigit():
+            if manager and not str(new_auth).strip().isdigit():
+                api_data["authenticator"] = manager.lookup_resource_id("authenticators", "name", str(new_auth), require_unique=True)
+            else:
                 api_data["authenticator"] = int(new_auth)
         for field in ("revoke", "map_type", "team", "organization", "role", "triggers", "order"):
             val = getattr(ansible_instance, field, None)

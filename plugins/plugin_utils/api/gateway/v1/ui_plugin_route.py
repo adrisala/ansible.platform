@@ -45,10 +45,7 @@ def _resolve_fk(manager, endpoint: str, lookup_field: str, value) -> Optional[in
         return None
     if str(value).isdigit():
         return int(value)
-    try:
-        return manager.lookup_resource_id(endpoint, lookup_field, str(value))
-    except Exception:
-        return None
+    return manager.lookup_resource_id(endpoint, lookup_field, str(value), require_unique=True)
 
 
 class UIPluginRouteTransformMixin_v1(BaseTransformMixin):

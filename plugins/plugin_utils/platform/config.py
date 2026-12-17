@@ -8,6 +8,7 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from urllib.parse import urlsplit, urlunsplit
 
 logger = logging.getLogger(__name__)
 
@@ -102,9 +103,17 @@ class GatewayConfig:
             return url
 
         if not url.startswith(("https://", "http://")):
-            return f"https://{url}"
+            url = f"https://{url}"
 
-        return url
+        parsed = urlsplit(url)
+        path = parsed.path.rstrip("/")
+        if path == "/api":
+            # API paths are added by the client; accept the common hostname/api
+            # spelling but never retain it as a transport base prefix.
+            path = ""
+        elif path:
+            raise ValueError("Gateway hostname must not include an API or arbitrary path: %s" % parsed.path)
+        return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
 
 
 def _env_first(env: Mapping[str, str], key: str) -> Optional[str]:
