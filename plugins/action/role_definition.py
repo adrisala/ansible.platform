@@ -18,3 +18,12 @@ class ActionModule(BaseResourceActionPlugin):
     # in alphabetical order regardless of user-specified order.  Without
     # this opt-in, every run would report spurious changes.
     _ORDER_INSENSITIVE_FIELDS = frozenset({"permissions"})
+
+    def _should_update(self, desired_data, current_data):
+        desired = dict(desired_data)
+        current = dict(current_data)
+        if isinstance(desired.get("permissions"), list):
+            desired["permissions"] = sorted(set(str(item) for item in desired["permissions"]))
+        if isinstance(current.get("permissions"), list):
+            current["permissions"] = sorted(set(str(item) for item in current["permissions"]))
+        return super()._should_update(desired, current)

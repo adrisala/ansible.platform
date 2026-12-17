@@ -1334,7 +1334,7 @@ class PlatformService(BaseAPIClient):
         if data == {} and current_response.status_code == 404:
             return False
         current_response.raise_for_status()
-        if current_response.json() == data:
+        if self._encrypted_values_match(data, current_response.json()):
             return False
 
         if data == {}:
