@@ -31,6 +31,30 @@ options:
       - API service to use for a relative endpoint. Supported identifiers include V(gateway), V(controller), and V(eda).
       - Overrides the registered resource service. The client selects the API version for the service.
     type: str
+  aap_hostname:
+    description:
+      - Alias for O(host), accepted for consistency with ansible.platform modules.
+    type: str
+  aap_username:
+    description:
+      - Alias for O(username).
+    type: str
+  aap_password:
+    description:
+      - Alias for O(password).
+    type: str
+  aap_token:
+    description:
+      - Alias for O(oauth_token).
+    type: raw
+  aap_validate_certs:
+    description:
+      - Alias for O(verify_ssl).
+    type: bool
+  aap_request_timeout:
+    description:
+      - Alias for O(request_timeout).
+    type: float
   query_params:
     description:
       - The query parameters to search for in the form of key/value pairs.
@@ -149,6 +173,8 @@ from ansible.plugins.lookup import LookupBase  # noqa
 from ansible.utils.display import Display  # noqa
 
 
+_SUPPORTED_SERVICES = frozenset(("gateway", "controller", "eda", "galaxy"))
+
 _RESOURCE_SERVICES = {
     "activations": "eda",
     "decision-environments": "eda",
@@ -181,48 +207,67 @@ class LookupModule(LookupBase):
 
     @staticmethod
     def _to_plain(value):
-        """
-        Strip Ansible tagged types (e.g. _AnsibleTaggedStr, AnsibleUnsafeText)
-        and return plain Python objects.
-
-        multiprocessing.managers RPC serialises arguments with pickle. Ansible
-        forbids pickling its lazy/tagged objects, so we must convert everything
-        to plain Python types before any cross-process call.
-
-        A JSON round-trip is the simplest universal approach: it handles nested
-        dicts/lists/strings and always produces plain builtins.
-        """
-        import json
-
-        if value is None:
-            return None
-        try:
-            return json.loads(json.dumps(value))
-        except (TypeError, ValueError):
-            # Fallback for non-JSON-serialisable edge cases
-            return str(value)
+        """Convert Ansible-tagged and structured values to plain builtins."""
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, dict):
+            return {str(key): LookupModule._to_plain(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple, set)):
+            return [LookupModule._to_plain(item) for item in value]
+        return str(value)
 
     def _build_gateway_config(self):
-        """Build a GatewayConfig from the lookup options (plain Python types only)."""
-        from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import GatewayConfig
+        """Build a GatewayConfig using lookup options, vars, and non-empty env aliases."""
+        import os
 
-        host = self._to_plain(self.get_option("host")) or "https://localhost/"
-        return GatewayConfig(
-            base_url=str(host),
-            username=str(self._to_plain(self.get_option("username")) or ""),
-            password=str(self._to_plain(self.get_option("password")) or ""),
-            oauth_token=str(self._to_plain(self.get_option("oauth_token")) or ""),
-            verify_ssl=bool(self.get_option("verify_ssl")),
-            request_timeout=float(self.get_option("request_timeout") or 60),
-            connection_mode="direct",
-            max_retries=self._to_plain(self.get_option("aap_max_retries")),
-            retry_backoff_factor=self._to_plain(self.get_option("aap_retry_backoff_factor")),
-        )
+        from ansible_collections.ansible.platform.plugins.plugin_utils.platform.config import extract_gateway_config
+
+        variables = getattr(self, "_lookup_variables", None) or getattr(getattr(self, "_templar", None), "available_variables", {}) or {}
+        raw_kwargs = getattr(self, "_raw_lookup_kwargs", {})
+        option_vars = {
+            "aap_hostname": ("host", "aap_hostname"),
+            "aap_username": ("username", "aap_username"),
+            "aap_password": ("password", "aap_password"),
+            "aap_token": ("oauth_token", "aap_token"),
+            "aap_validate_certs": ("verify_ssl", "aap_validate_certs"),
+            "aap_request_timeout": ("request_timeout", "aap_request_timeout"),
+            "aap_ca_bundle": ("ca_bundle",),
+            "aap_max_retries": ("aap_max_retries",),
+            "aap_retry_backoff_factor": ("aap_retry_backoff_factor",),
+        }
+        task_args = {}
+        for canonical, names in option_vars.items():
+            for name in names:
+                if name in raw_kwargs:
+                    value = self._to_plain(raw_kwargs[name])
+                elif name in getattr(self, "_options", {}):
+                    value = self._to_plain(self._options[name])
+                else:
+                    value = self._to_plain(self.get_option(name))
+                if value not in (None, ""):
+                    task_args[canonical] = value
+                    break
+            if canonical not in task_args:
+                for name in names:
+                    value = self._to_plain(variables.get(name))
+                    if value not in (None, ""):
+                        task_args[canonical] = value
+                        break
+
+        # Reuse the module-side precedence and empty-environment handling.
+        config = extract_gateway_config(task_args=task_args, host_vars={}, environment=os.environ, required=False)
+        if not config.base_url:
+            config.base_url = "https://localhost/"
+        if "aap_ca_bundle" in task_args:
+            config.ca_bundle = str(task_args["aap_ca_bundle"])
+        return config
 
     def run(self, terms, variables=None, **kwargs):
         if len(terms) != 1:
             raise AnsibleError("You must pass exactly one endpoint to query")
 
+        self._lookup_variables = variables or {}
+        self._raw_lookup_kwargs = dict(kwargs)
         self.set_options(var_options=variables, direct=kwargs)
 
         # Strip Ansible tagged types before any RPC/pickle boundary.
@@ -234,9 +279,18 @@ class LookupModule(LookupBase):
         if not relative_path.startswith("api/"):
             resource = relative_path.partition("?")[0].partition("/")[0]
             service = self._to_plain(self.get_option("service")) or _RESOURCE_SERVICES.get(resource, "gateway")
-        query_params = self._to_plain(self.get_option("query_params")) or {}
+            if service not in _SUPPORTED_SERVICES:
+                raise AnsibleError("platform_api lookup: unsupported service %r (expected one of %s)" % (service, ", ".join(sorted(_SUPPORTED_SERVICES))))
+        query_params = self._to_plain(self.get_option("query_params"))
+        query_params = query_params if isinstance(query_params, dict) else {}
+        for key, value in list(query_params.items()):
+            if value == []:
+                query_params[key] = None
+            elif isinstance(value, list) and str(key).endswith("__in"):
+                query_params[key] = ",".join(str(item) for item in value)
         return_all = bool(self.get_option("return_all"))
-        max_objects = int(self.get_option("max_objects") or 1000)
+        raw_max_objects = self.get_option("max_objects")
+        max_objects = 1000 if raw_max_objects is None else int(raw_max_objects)
 
         # Delegate all HTTP/SSL work to a fresh manager subprocess so the
         # forked Ansible worker never touches SSL (macOS + Python 3.12 safety).
@@ -282,21 +336,34 @@ class LookupModule(LookupBase):
                 self._display.vvvv("platform_api: error closing client connection: %s" % e)
 
         # --- response validation ---
+        if isinstance(return_data, dict) and "results" in return_data:
+            list_key = "results"
+        elif isinstance(return_data, dict) and "data" in return_data:
+            list_key = "data"
+        else:
+            list_key = None
         if self.get_option("expect_objects") or self.get_option("expect_one"):
-            if ("id" not in return_data) and ("results" not in return_data):
-                raise AnsibleError("Did not obtain a list or detail view at '{0}', and expect_objects or expect_one is set to True".format(endpoint))
+            if not (isinstance(return_data, dict) and ("id" in return_data or list_key)):
+                raise AnsibleError("Did not obtain a list or detail view at '%s', and expect_objects or expect_one is set to True" % endpoint)
 
-        if self.get_option("expect_one"):
-            if "results" in return_data and len(return_data["results"]) != 1:
-                raise AnsibleError("Expected one object from endpoint {0}, but obtained {1} from API".format(endpoint, len(return_data["results"])))
+        if self.get_option("expect_one") and list_key:
+            if list_key == "results":
+                count = return_data.get("count", len(return_data[list_key]))
+            else:
+                count = (return_data.get("meta") or {}).get("count", len(return_data[list_key]))
+            if count != 1:
+                raise AnsibleError("Expected one object from endpoint %s, but obtained %s from API" % (endpoint, count))
 
-        # --- result shaping ---
-        if self.get_option("return_ids"):
-            if "results" in return_data:
-                return_data["results"] = [str(item["id"]) for item in return_data["results"]]
-            elif "id" in return_data:
-                return_data = str(return_data["id"])
+        if self.get_option("return_ids") and list_key:
+            ids = []
+            for item in return_data[list_key]:
+                if "id" not in item:
+                    raise AnsibleError("return_ids requested but endpoint item has no id")
+                ids.append(str(item["id"]))
+            return_data[list_key] = ids
+        elif self.get_option("return_ids") and isinstance(return_data, dict) and "id" in return_data:
+            return_data = str(return_data["id"])
 
-        if self.get_option("return_objects") and "results" in return_data:
-            return return_data["results"]
+        if self.get_option("return_objects") and list_key:
+            return return_data[list_key]
         return [return_data]

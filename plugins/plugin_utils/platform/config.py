@@ -340,17 +340,16 @@ def extract_gateway_config(
         or host_vars.get("aap_password")
         or host_vars.get("gateway_password")
     )
+    ansible_facts = host_vars.get("ansible_facts") if isinstance(host_vars.get("ansible_facts"), dict) else {}
+    fact_token = host_vars.get("aap_token") or ansible_facts.get("aap_token")
     gateway_token_raw = (
         task_args.get("aap_token")
         or task_args.get("gateway_token")
         or host_vars.get("gateway_token")
         or
-        # Only fall back to the aap_token ansible_fact when no username/password
-        # credentials are available.  The token module stores a read-scoped token
-        # in aap_token after creation; picking it up here would cause all
-        # subsequent tasks in the same play to authenticate as that limited token
-        # instead of the admin user, leading to 403 errors.
-        (host_vars.get("aap_token") if not has_explicit_credentials else None)
+        # Only fall back to the aap_token fact when no username/password
+        # credentials are available.
+        (fact_token if not has_explicit_credentials else None)
         # Same guard for the environment: an exported token must not override
         # username/password credentials supplied by the task or inventory.
         or (_env_first(environment, "token") if not has_explicit_credentials else None)

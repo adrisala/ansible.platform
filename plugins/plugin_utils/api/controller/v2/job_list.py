@@ -39,7 +39,7 @@ def build_query_params(ansible_data: Dict[str, Any]) -> Dict[str, Any]:
     if status:
         params["status"] = status
 
-    if page is not None:
+    if page:
         params["page"] = page
 
     if query:

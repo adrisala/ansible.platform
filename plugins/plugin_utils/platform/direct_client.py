@@ -526,7 +526,22 @@ class DirectHTTPClient(BaseAPIClient):
         if query_params:
             from urllib.parse import urlencode
 
-            url = f"{url}?{urlencode(query_params)}"
+            normalized_params = {}
+            for key, value in query_params.items():
+                if isinstance(value, (list, tuple)):
+                    if not value:
+                        normalized_params[key] = None
+                    elif str(key).endswith("__in"):
+                        normalized_params[key] = ",".join(str(item) for item in value)
+                    else:
+                        normalized_params[key] = [str(item) for item in value]
+                elif value is None:
+                    normalized_params[key] = None
+                elif not isinstance(value, (str, int, float, bool)):
+                    normalized_params[key] = str(value)
+                else:
+                    normalized_params[key] = value
+            url = f"{url}?{urlencode(normalized_params, doseq=True)}"
 
         return url
 
